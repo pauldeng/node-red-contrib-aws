@@ -1,6 +1,6 @@
 # Troubleshooting
 
-When a message fails, the service node calls `done(err)`. The error has a code. A Catch node receives the code in `msg.error.code`. The node also shows the code in a red ring status. For an error from AWS or the network, `msg.error.cause` contains the original error. For `getSecretValue`, `msg.error.cause` is a replacement error with the fixed message `GetSecretValue failed`. It keeps only the name, the code, the HTTP status code, and the request ID.
+When a message fails, the service node calls `done(err)`. The error has a code. A Catch node receives the code in `msg.error.code`. The node also shows the code in a red ring status. For an error from AWS or the network, `msg.error.cause` contains the original error. For `getSecretValue`, `createSecret`, and `putSecretValue`, `msg.error.cause` is a replacement error with a fixed message, for example `GetSecretValue failed`. It keeps only the name, the code, the HTTP status code, and the request ID.
 
 To find the cause, connect a Catch node to a Debug node. Set the Debug node to show the complete `msg.error`.
 
@@ -28,7 +28,7 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 
 **Typical causes:**
 
-- In `aws3-config`: the region is empty. The endpoint is not an http or https URL, or it has a user name or password. The credential mode is not `chain` or `keys`. The mode `keys` has no access key ID or no secret key.
+- In `aws3-config`: the region is empty. The endpoint is not an http or https URL, or it has a user name, a password, a query, or a fragment. The credential mode is not `chain` or `keys`. The mode `keys` has no access key ID or no secret key.
 - In a service node: the operation is not known. The timeout is not a number from 1 to 900.
 - In `aws3-dynamodb`: All pages is not `true` or `false`. Max pages is not an integer from 1 to 1000.
 - In `aws3-secrets-manager`: Output is not `value` or `response`. Parse JSON is not `true` or `false`.
@@ -98,7 +98,7 @@ The error message has no part of the secret.
 
 ### AWS error names
 
-**Meaning:** AWS rejected the request. The code is the name of the AWS error, for example `ResourceNotFoundException`. `msg.error.cause` has the original error. It also has `$metadata`, with the HTTP status code and the request ID. For `getSecretValue`, `msg.error.cause` is a replacement error that keeps only the name, the code, the HTTP status code, and the request ID.
+**Meaning:** AWS rejected the request. The code is the name of the AWS error, for example `ResourceNotFoundException`. `msg.error.cause` has the original error. It also has `$metadata`, with the HTTP status code and the request ID. For `getSecretValue`, `createSecret`, and `putSecretValue`, `msg.error.cause` is a replacement error that keeps only the name, the code, the HTTP status code, and the request ID.
 
 Typical errors:
 
@@ -145,7 +145,7 @@ If the credentials are not available, the SDK can fail before the request. The c
 
 **Action:**
 
-1. Install the core package `@pauldeng/node-red-aws-core` and the service package.
+1. Install the core package `@pauldeng/node-red-contrib-aws` and the service package.
 2. Restart Node-RED.
 3. Open the node again. The AWS field can now select an `aws3-config` node.
 
@@ -180,7 +180,7 @@ The Region field is necessary. A wrong region gives `ResourceNotFoundException` 
 3. Set credentials with any non-empty values. For the default provider chain, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the Node-RED process.
 4. Make sure that the table or secret is in LocalStack. LocalStack data is separate from AWS data.
 
-The endpoint must not have a user name or password.
+The endpoint must not have a user name, a password, a query, or a fragment.
 
 ### A status remains red
 

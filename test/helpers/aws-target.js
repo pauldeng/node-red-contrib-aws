@@ -1,7 +1,7 @@
 "use strict";
 // Where runtime tests send AWS calls (DESIGN "Test targets"): `real` AWS, a `local` LocalStack container, or `none`.
 // Tests never start a container or read AWS env vars; they call startTarget() and pass t.childEnv to startNodeRed.
-// CLI: `node test/helpers/aws-target.js pull` | `sweep [--dry-run] [--run-id <id>]`.
+// CLI: `node test/helpers/aws-target.js pull` | `sweep [--run-id <id>] [--delete]`.
 const { execFile, spawnSync } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -27,8 +27,8 @@ const SKIP_MESSAGE = "set LOCALSTACK_AUTH_TOKEN or AWS_TEST_REAL=1";
 const LOCAL_REGION = "us-east-1";
 const run = promisify(execFile);
 
-// A run id is 8 lowercase hex chars: the random default, or AWS_TEST_RUN_ID (CI sets it so that it can delete this
-// run's leftovers at once). Every resource name is `nrtest-<runId>-<name>`, so the IAM policy `nrtest-*` still matches.
+// A run id is 8 random lowercase hex chars per startTarget() call, never set from outside, so two runs almost never share resource
+// names. Every resource name is `nrtest-<runId>-<name>`, so the IAM policy `nrtest-*` still matches.
 const RUN_ID = /^[0-9a-f]{8}$/;
 function validRunId(id) {
   if (typeof id !== "string" || !RUN_ID.test(id)) throw new Error("run id must be 8 lowercase hex characters");
@@ -39,9 +39,8 @@ function matchesPrefix(name, runId) {
   return typeof name === "string" && name.startsWith(runId === undefined ? "nrtest-" : `nrtest-${validRunId(runId)}-`);
 }
 
-// Pure: env in, decision out. Throws on a bad `real` request, on a bad run id, and on `none` in CI.
+// Pure: env in, decision out. Throws on a bad `real` request and on `none` in CI.
 function selectMode(env) {
-  if (env.AWS_TEST_RUN_ID !== undefined) validRunId(env.AWS_TEST_RUN_ID);
   if (env.AWS_TEST_REAL === "1") {
     // The admin SDK clients read AWS_ENDPOINT_URL, the Node-RED child does not: the two would use different targets.
     if (env.AWS_ENDPOINT_URL)
@@ -188,7 +187,7 @@ async function startLocalStack(token, { timeoutMs = 120_000, signal } = {}) {
 
 async function startTarget({ env = process.env } = {}) {
   const { mode, region } = selectMode(env);
-  const runId = env.AWS_TEST_RUN_ID ?? randomBytes(4).toString("hex"); // selectMode validated AWS_TEST_RUN_ID
+  const runId = randomBytes(4).toString("hex");
   const prefix = `nrtest-${runId}-`;
   const name = (base) => `${prefix}${base}`;
   if (mode === "none") {
@@ -202,9 +201,12 @@ async function startTarget({ env = process.env } = {}) {
   const endpoint = shared || ls?.endpoint;
   const { ddb, sm } = adminClients({ endpoint, region });
   const tracked = [];
-  const track = (kind, resource) => {
+  const checkName = (kind, resource) => {
     if (!["table", "secret"].includes(kind)) throw new Error(`unknown resource kind: ${kind}`);
     if (!resource.startsWith(prefix)) throw new Error(`resource name must come from t.name(): ${resource}`);
+  };
+  const track = (kind, resource) => {
+    checkName(kind, resource);
     tracked.push({ kind, name: resource });
   };
 
@@ -239,24 +241,28 @@ async function startTarget({ env = process.env } = {}) {
     sm,
     track,
     async createTable(def) {
-      track("table", def.TableName); // tracked first: a failed create still gets a cleanup attempt
+      // Name checked before the create, tracked only after AWS accepts it: a failed create (for example "already
+      // exists") never makes this run delete a resource of another run.
+      checkName("table", def.TableName);
       await ddb.send(new CreateTableCommand({ BillingMode: "PAY_PER_REQUEST", ...def }));
+      track("table", def.TableName);
       await waitUntilTableExists({ client: ddb, maxWaitTime: 60 }, { TableName: def.TableName });
       return def.TableName;
     },
     async createSecret(def) {
-      track("secret", def.Name);
+      checkName("secret", def.Name);
       await sm.send(new CreateSecretCommand(def));
+      track("secret", def.Name);
       return def.Name;
     },
     stop: () => (stopping ??= stop()),
   };
 }
 
-// Sweep: delete (or with --dry-run list) nrtest-* tables and secrets older than 1 hour. With `runId`: only
+// Sweep: list (or with dryRun false delete) nrtest-* tables and secrets older than 1 hour. With `runId`: only
 // nrtest-<runId>-* resources, of any age (that run is over, so none of them is in use).
 // Needs a running endpoint (AWS_ENDPOINT_URL) or real mode; never starts a container.
-async function sweep({ env = process.env, dryRun = false, log = console.log, maxAgeMs = 3_600_000, runId } = {}) {
+async function sweep({ env = process.env, dryRun = true, log = console.log, maxAgeMs = 3_600_000, runId } = {}) {
   if (runId !== undefined) validRunId(runId);
   let region, endpoint;
   if (env.AWS_TEST_REAL === "1") {
@@ -327,6 +333,19 @@ function skipReason({ aws = true, localOnly } = {}, env = process.env) {
   return false;
 }
 
+// Pure: sweep arguments -> options. Lists only, unless --delete. Any other argument is an error, so a typo never
+// widens the sweep.
+function parseSweepArgs(args) {
+  const opts = { dryRun: true };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--delete") opts.dryRun = false;
+    else if (args[i] === "--run-id" && opts.runId === undefined && args[i + 1] !== undefined)
+      opts.runId = validRunId(args[++i]);
+    else throw new Error(`sweep: unknown or incomplete argument: ${args[i]}`);
+  }
+  return opts;
+}
+
 async function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd === "pull") {
@@ -334,12 +353,10 @@ async function main(argv) {
     return pulled.status ?? 1; // null status = docker did not start or died by signal
   }
   if (cmd === "sweep") {
-    const at = rest.indexOf("--run-id");
-    if (at >= 0 && rest[at + 1] === undefined) throw new Error("--run-id needs a value");
-    await sweep({ dryRun: rest.includes("--dry-run"), runId: at >= 0 ? rest[at + 1] : undefined });
+    await sweep(parseSweepArgs(rest));
     return 0;
   }
-  console.error("usage: node test/helpers/aws-target.js pull | sweep [--dry-run] [--run-id <id>]");
+  console.error("usage: node test/helpers/aws-target.js pull | sweep [--run-id <id>] [--delete]");
   return 2;
 }
 
@@ -359,6 +376,7 @@ module.exports = {
   skipReason,
   childEnv,
   sweep,
+  parseSweepArgs,
   validRunId,
   matchesPrefix,
   IMAGE,

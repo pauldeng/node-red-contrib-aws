@@ -31,7 +31,8 @@ for (const pkg of readdirSync(packages)) {
 // `tableName` (optional): the harness creates a DynamoDB table with this name (made unique per run) first.
 // `secretName` (optional): the example creates a secret with this name; the harness makes it unique per run and cleans up.
 // `consistent` (optional): the example's read becomes a strongly consistent read (real AWS is eventually consistent).
-// `check(payload)`: asserts `msg.payload`, which is what the output Debug node shows.
+// `output` (optional, default "payload"): the property that the output Debug node shows.
+// `check(value)`: asserts that property, which is what the output Debug node shows.
 const expected = {
   "dynamodb/examples/01-put-and-get.json": {
     tableName: "example",
@@ -40,7 +41,8 @@ const expected = {
   },
   "secrets-manager/examples/01-create-and-get-secret.json": {
     secretName: "example/credentials",
-    check: (payload) => assert.deepEqual(payload, { user: "example", password: "not-a-real-password" }),
+    output: "payload.user", // the Debug node shows only the user name, never the password
+    check: (user) => assert.equal(user, "example"),
   },
 };
 
@@ -87,7 +89,7 @@ for (const file of examples) {
     await nr.inject(flows.find((n) => n.type === "inject").id);
     const out = await seen;
     const output = flows.find((n) => n.id === out.id);
-    assert.equal(output.complete, "payload", `Catch fired: ${JSON.stringify(out.msg)}`);
-    want.check(out.msg); // with complete: "payload", the Debug message is msg.payload
+    assert.equal(output.complete, want.output ?? "payload", `Catch fired: ${JSON.stringify(out.msg)}`);
+    want.check(out.msg); // with complete: "<property>", the Debug message is that property
   });
 }

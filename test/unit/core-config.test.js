@@ -2,7 +2,7 @@
 // Pure logic: parseNumber, aws3-config validation, and service-node startup latching with a fake RED.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { registerService, AwsNodeError, parseNumber } = require("@pauldeng/node-red-aws-core");
+const { registerService, AwsNodeError, parseNumber } = require("@pauldeng/node-red-contrib-aws");
 const { resolveSettings } = require("../../packages/core/lib/validate");
 
 const opts = { name: "timeout", min: 1, max: 900, def: 30 };
@@ -65,6 +65,10 @@ test("resolveSettings: invalid configs, static messages", () => {
     [{ region: "r", endpoint: 5 }, undefined],
     [{ region: "r", endpoint: "http://alice:hunter2@host.invalid" }, undefined],
     [{ region: "r", endpoint: "http://alice@host.invalid" }, undefined],
+    [{ region: "r", endpoint: "http://host.invalid/?token=abc" }, undefined],
+    [{ region: "r", endpoint: "http://host.invalid/#frag" }, undefined],
+    [{ region: "r", endpoint: "http://host.invalid/?" }, undefined],
+    [{ region: "r", endpoint: "http://host.invalid#" }, undefined],
     [{ region: "r", credMode: "keys" }, undefined],
     [{ region: "r", credMode: "keys" }, { accessKeyId: "a" }],
     [{ region: "r", credMode: "keys" }, keys],

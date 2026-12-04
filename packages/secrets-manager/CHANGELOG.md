@@ -4,8 +4,9 @@
 
 This package has the `aws3-secrets-manager` node with six operations: `getSecretValue`, `createSecret`, `putSecretValue`, `describeSecret`, `listSecrets`, and `deleteSecret`.
 
+- The node icon is the AWS Secrets Manager icon of the AWS Architecture Icons.
 - Added the `aws3-secrets-manager` node.
 - Added the Output field of `getSecretValue`. The value `value` (default) gives the secret. The value `response` gives the complete response.
 - Added the Parse JSON field (`parseJson`) of `getSecretValue`. If the Output field is `value`, it must be `true`, `false`, or not present (the same as `false`). Any other value fails with `INVALID_CONFIG`. If the Output field is `response`, the node disregards it. If the Output field is `value`, Parse JSON is on, and the secret is binary or is not valid JSON, the node fails with `PARSE_ERROR`.
-- A failed `getSecretValue` request gives an error with a fixed message. The cause keeps only the error name, the error code, the HTTP status code, and the request ID of the original error. The original error message can contain secret text, so the node does not keep it.
-- Added the example flow `01-create-and-get-secret`.
+- A failed `getSecretValue`, `createSecret`, or `putSecretValue` request gives an error with a fixed message. The cause keeps only the error name, the error code, the HTTP status code, and the request ID of the original error. The original error message can contain secret text, so the node does not keep it.
+- Added the example flow `01-create-and-get-secret`. Its Debug node shows the user name only, not the password.

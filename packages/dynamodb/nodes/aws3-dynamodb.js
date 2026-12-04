@@ -1,5 +1,5 @@
 "use strict";
-const { registerService, AwsNodeError, normalize, parseNumber } = require("@pauldeng/node-red-aws-core");
+const { registerService, AwsNodeError, normalize, parseNumber } = require("@pauldeng/node-red-contrib-aws");
 const { DynamoDBClient } = require("@aws-sdk/client-dynamodb");
 const lib = require("@aws-sdk/lib-dynamodb");
 

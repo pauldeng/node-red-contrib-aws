@@ -1,7 +1,15 @@
 "use strict";
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { selectMode, skipReason, childEnv, validRunId, matchesPrefix, SKIP_MESSAGE } = require("../helpers/aws-target");
+const {
+  selectMode,
+  skipReason,
+  childEnv,
+  validRunId,
+  matchesPrefix,
+  parseSweepArgs,
+  SKIP_MESSAGE,
+} = require("../helpers/aws-target");
 const { isolatedEnv } = require("../helpers/node-red");
 
 const KEYS = { AWS_ACCESS_KEY_ID: "AKIA", AWS_SECRET_ACCESS_KEY: "s", AWS_SESSION_TOKEN: "t" };
@@ -39,7 +47,7 @@ test("AWS_TEST_REAL=1 rejects AWS_ENDPOINT_URL (the admin clients and the Node-R
   assert.equal(selectMode({ ...TOKEN, AWS_ENDPOINT_URL: "http://127.0.0.1:1" }).mode, "local");
 });
 
-test("run id: 8 lowercase hex characters, from AWS_TEST_RUN_ID or random", () => {
+test("run id: 8 lowercase hex characters", () => {
   for (const ok of ["0123abcd", "ffffffff", "00000000"]) assert.equal(validRunId(ok), ok);
   for (const bad of [
     "",
@@ -54,9 +62,6 @@ test("run id: 8 lowercase hex characters, from AWS_TEST_RUN_ID or random", () =>
     12345678,
   ])
     assert.throws(() => validRunId(bad), /8 lowercase hex/, String(bad));
-  assert.equal(selectMode({ ...TOKEN, AWS_TEST_RUN_ID: "0123abcd" }).mode, "local");
-  assert.throws(() => selectMode({ ...TOKEN, AWS_TEST_RUN_ID: "BAD" }), /run id/);
-  assert.throws(() => selectMode({ ...TOKEN, AWS_TEST_RUN_ID: "" }), /run id/);
 });
 
 test("prefix matching: any run, or exactly one run", () => {
@@ -141,5 +146,21 @@ test("isolatedEnv scrubs host AWS_*; a profile keeps the normal config file path
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
+  }
+});
+
+test("sweep arguments: list only by default, --delete to delete, any other argument is an error", () => {
+  assert.deepEqual(parseSweepArgs([]), { dryRun: true });
+  assert.deepEqual(parseSweepArgs(["--delete"]), { dryRun: false });
+  assert.deepEqual(parseSweepArgs(["--run-id", "0123abcd", "--delete"]), { dryRun: false, runId: "0123abcd" });
+  for (const bad of [
+    ["--dry-run"],
+    ["--runid", "0123abcd"],
+    ["--run-id"],
+    ["--run-id", "XYZ"],
+    ["--run-id", "0123abcd", "--run-id", "0123abce"],
+    ["delete"],
+  ]) {
+    assert.throws(() => parseSweepArgs(bad), Error, JSON.stringify(bad));
   }
 });

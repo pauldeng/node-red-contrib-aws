@@ -1,4 +1,4 @@
-const { registerService } = require("@pauldeng/node-red-aws-core");
+const { registerService } = require("@pauldeng/node-red-contrib-aws");
 const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
 
 module.exports = function (RED) {

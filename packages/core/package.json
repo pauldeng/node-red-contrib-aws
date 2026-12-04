@@ -1,5 +1,5 @@
 {
-  "name": "@pauldeng/node-red-aws-core",
+  "name": "@pauldeng/node-red-contrib-aws",
   "version": "0.1.0",
   "description": "Shared AWS config node and service-node API for Node-RED (AWS SDK for JavaScript v3)",
   "license": "MIT",

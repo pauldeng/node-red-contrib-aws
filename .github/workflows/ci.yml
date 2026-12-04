@@ -14,8 +14,8 @@ jobs:
     timeout-minutes: 15
     strategy: { fail-fast: false, matrix: { node: ["24", "26"] } } # 24 = engines floor
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: { node-version: "${{ matrix.node }}", cache: npm }
       - run: npm ci
       - run: npm run lint && npm run format:check
@@ -28,14 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: { node-version: "26", cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         timeout-minutes: 6
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: editor-test-results
@@ -51,8 +51,8 @@ jobs:
     timeout-minutes: 15
     strategy: { fail-fast: false, max-parallel: 1, matrix: { node: ["24", "26"] } } # Docker: one run at a time
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: { node-version: "${{ matrix.node }}", cache: npm }
       - run: npm ci
       - run: npm run test:pull

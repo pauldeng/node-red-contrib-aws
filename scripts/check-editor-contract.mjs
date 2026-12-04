@@ -40,7 +40,7 @@ for (const e of entries) {
 addJs(join(dir, "lib"));
 addJs(join(dir, "src"));
 // service packages built on registerService: core reads aws/operation/timeout and the `fields` properties
-if (pkg.peerDependencies?.["@pauldeng/node-red-aws-core"]) addJs(join(dir, "..", "core", "lib"));
+if (pkg.peerDependencies?.["@pauldeng/node-red-contrib-aws"]) addJs(join(dir, "..", "core", "lib"));
 const runtimeSrc = [...runtimeFiles].map((f) => readFileSync(f, "utf8")).join("\n");
 
 const stripComments = (js) => js.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");

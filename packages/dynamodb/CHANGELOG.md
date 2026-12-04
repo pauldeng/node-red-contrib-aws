@@ -4,6 +4,7 @@
 
 This package has the `aws3-dynamodb` node with ten operations.
 
+- The node icon is the Amazon DynamoDB icon of the AWS Architecture Icons.
 - Added the `aws3-dynamodb` node. It uses the DynamoDB document client.
 - Added the `get` operation to read one item.
 - Added the `put` operation to write one item.

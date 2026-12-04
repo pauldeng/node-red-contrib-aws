@@ -1,6 +1,6 @@
 # Service package guide
 
-This guide tells how to write, test, and publish a service package for AWS in your own repository. A service package adds one Node-RED node for one AWS service. The package uses the shared `aws3-config` node of the core package `@pauldeng/node-red-aws-core`.
+This guide tells how to write, test, and publish a service package for AWS in your own repository. A service package adds one Node-RED node for one AWS service. The package uses the shared `aws3-config` node of the core package `@pauldeng/node-red-contrib-aws`.
 
 The core package exports four items: `registerService`, `AwsNodeError`, `normalize`, and `parseNumber`. These items, the editor contract, and the error codes are public. All other files of the core package are private and can change. [Architecture](ARCHITECTURE.md) explains the design.
 
@@ -22,7 +22,7 @@ Use this convention:
 
 ```json
 {
-  "name": "@your-scope/node-red-aws-sts",
+  "name": "@your-scope/node-red-contrib-aws-sts",
   "version": "0.1.0",
   "license": "MIT",
   "keywords": ["node-red", "aws"],
@@ -32,7 +32,7 @@ Use this convention:
     "nodes": { "aws3-sts": "nodes/aws3-sts.js" }
   },
   "files": ["nodes/", "examples/", "README.md", "CHANGELOG.md", "LICENSE"],
-  "peerDependencies": { "@pauldeng/node-red-aws-core": ">=0.1.0 <1.0.0" },
+  "peerDependencies": { "@pauldeng/node-red-contrib-aws": ">=0.1.0 <1.0.0" },
   "dependencies": { "@aws-sdk/client-sts": "3.1184.0" }
 }
 ```
@@ -40,7 +40,7 @@ Use this convention:
 Obey these rules:
 
 - Put the core package in `peerDependencies`. Do not put it in `dependencies`. A second copy of the core package registers `aws3-config` twice.
-- Pin each `@aws-sdk/client-*` package to an exact version. Use the same version as the `@aws-sdk/credential-providers` dependency of the core package. To read it, run `npm view @pauldeng/node-red-aws-core dependencies`. A different version installs a second copy of `@aws-sdk/core`.
+- Pin each `@aws-sdk/client-*` package to an exact version. Use the same version as the `@aws-sdk/credential-providers` dependency of the core package. To read it, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version installs a second copy of `@aws-sdk/core`.
 - Do not add a `"node-red": { "dependencies": [...] }` field. Node-RED hides the editor part of a module that another module lists in this field. The `package.json` of the user directory must list the hidden module too. Npm installs the core package as a peer, so the user directory does not list it. The `aws3-config` node then has no editor part. Without the field, npm installs the peer, and Node-RED shows the configuration node.
 - Use a `files` list. Put in it only the runtime files, the editor files, the examples, the README, the changelog, and the license.
 - Give the node type the name `aws3-<service>`. The type name must be unique. The runtime and the editor must use the same name.
@@ -51,7 +51,7 @@ Obey these rules:
 Write the runtime file like this:
 
 ```js
-const { registerService } = require("@pauldeng/node-red-aws-core");
+const { registerService } = require("@pauldeng/node-red-contrib-aws");
 const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
 
 module.exports = function (RED) {
@@ -112,7 +112,7 @@ When Node-RED stops the node, the core package cancels the messages that are not
 
 ## The editor part
 
-Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-aws-core/templates/`. Replace the type name, the operations, and the fields. Remove the first comment line. Look at the operations. If no operation has a field, remove the field rows and the related properties. Remove the code in `oneditprepare` that shows the rows. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`. Obey these rules:
+Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the operations, and the fields. Remove the first comment line. Look at the operations. If no operation has a field, remove the field rows and the related properties. Remove the code in `oneditprepare` that shows the rows. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
 
 - Keep `defaults.aws = { type: "aws3-config", required: true }`. Keep the property names `aws`, `operation`, and `timeout`.
 - Give each operation the form rows that it needs. Show and hide the rows in `oneditprepare`. Use one class for each row.
@@ -141,7 +141,7 @@ Use a real Node-RED and a real service. Do not mock the core package.
 1. Run `npm pack` in your package and in the core package. Each command makes a `.tgz` file.
 2. Make a temporary directory outside every repository. Install Node-RED in it. Node-RED scans all `node_modules` directories above its own install. Inside a repository, it can load packages that you did not install.
 3. Make a second temporary directory for the user directory. Put a `package.json` in it.
-4. If the core package is not in a registry, add this entry to that `package.json`: `"overrides": { "@pauldeng/node-red-aws-core": "file:/path/to/core.tgz" }`.
+4. If the core package is not in a registry, add this entry to that `package.json`: `"overrides": { "@pauldeng/node-red-contrib-aws": "file:/path/to/core.tgz" }`.
 5. Run `npm install` in the user directory with the path of your tarball. Do not use `--legacy-peer-deps`. Npm installs the core peer.
 6. For a local service, set the environment variables `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to any non-empty value. Then start Node-RED with `red.js -u <user directory>`.
 7. Open `/nodes` with the header `Accept: application/json`. Make sure that your type and `aws3-config` are in the list and that the module has no `err`. Open `/nodes` with the header `Accept: text/html`. Make sure that it has `data-template-name="aws3-config"`.

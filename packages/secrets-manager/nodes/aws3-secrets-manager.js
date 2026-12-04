@@ -1,5 +1,5 @@
 "use strict";
-const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-aws-core");
+const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-contrib-aws");
 const sm = require("@aws-sdk/client-secrets-manager");
 
 const secretId = { secretId: "SecretId" };
@@ -17,12 +17,12 @@ function validateConfig(config) {
   }
 }
 
-// A failure of GetSecretValue can hold secret text (for example the SDK parser quotes a malformed response body).
-// Keep only the safe fields in a new error. Core then classifies it with its own rules (code, name, $metadata) and
+// A failure of an operation that reads or writes a secret value can hold secret text (for example the SDK parser
+// quotes a malformed response body, or an endpoint echoes the request). Keep only the safe fields in a new error. Core then classifies it with its own rules (code, name, $metadata) and
 // wraps it. A timeout or close needs no case here: core aborts first and classifies by the abort reason, so the
 // error of the aborted call never wins the race (tested in test/runtime/secrets.test.js).
-function sanitize(err) {
-  const safe = new Error("GetSecretValue failed");
+function sanitize(err, operation) {
+  const safe = new Error(`${operation} failed`);
   if (typeof err?.name === "string") safe.name = err.name;
   const inner = err?.name === "AggregateError" && Array.isArray(err.errors) ? err.errors : [];
   safe.code = [err, ...inner].map((e) => e?.code).find((c) => typeof c === "string" && c !== "");
@@ -48,6 +48,17 @@ function extractValue(out, parseJson) {
   return Buffer.from(out.SecretBinary);
 }
 
+// A command whose input holds a secret value: same as { command }, but a failure is sanitized.
+const sanitized =
+  (Command, operation) =>
+  async ({ client, input, signal }) => {
+    try {
+      return normalize(await client.send(new Command(input), { abortSignal: signal }));
+    } catch (err) {
+      throw sanitize(err, operation);
+    }
+  };
+
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-secrets-manager",
@@ -61,13 +72,13 @@ module.exports = function (RED) {
           try {
             out = await client.send(new sm.GetSecretValueCommand(input), { abortSignal: signal });
           } catch (err) {
-            throw sanitize(err);
+            throw sanitize(err, "GetSecretValue");
           }
           return config.output === "response" ? normalize(out) : extractValue(out, config.parseJson === true);
         },
       },
-      createSecret: { command: sm.CreateSecretCommand, fields: { secretId: "Name" } },
-      putSecretValue: { command: sm.PutSecretValueCommand, fields: secretId },
+      createSecret: { run: sanitized(sm.CreateSecretCommand, "CreateSecret"), fields: { secretId: "Name" } },
+      putSecretValue: { run: sanitized(sm.PutSecretValueCommand, "PutSecretValue"), fields: secretId },
       describeSecret: { command: sm.DescribeSecretCommand, fields: secretId },
       listSecrets: { command: sm.ListSecretsCommand },
       deleteSecret: { command: sm.DeleteSecretCommand, fields: secretId },
@@ -77,3 +88,4 @@ module.exports = function (RED) {
 // For the unit tests only.
 module.exports.extractValue = extractValue;
 module.exports.validateConfig = validateConfig;
+module.exports.sanitize = sanitize;

@@ -1,4 +1,4 @@
-# @pauldeng/node-red-aws-dynamodb
+# @pauldeng/node-red-contrib-aws-dynamodb
 
 This package has the `aws3-dynamodb` node for Node-RED. The node runs Amazon DynamoDB operations with the AWS SDK for JavaScript v3 document client. Items are plain JavaScript objects. It needs Node-RED 5 or newer and Node.js 24 or newer.
 
@@ -7,7 +7,7 @@ This package has the `aws3-dynamodb` node for Node-RED. The node runs Amazon Dyn
 Run this command in your Node-RED user directory:
 
 ```
-npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-dynamodb
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb
 ```
 
 Then restart Node-RED. If you use the Palette Manager, install the core package too. Then restart Node-RED after each install. The node cannot select a configuration node before the restart.
@@ -40,3 +40,5 @@ The help text of the node (in the Node-RED editor sidebar) has the input keys, t
 ## License
 
 [MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)
+
+The node icon (`nodes/icons/`) is the Amazon DynamoDB icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it.

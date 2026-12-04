@@ -4,7 +4,7 @@
 # Mise loads this file only when you set MISE_ENV=aws-real.
 # To run the tests, use this command:
 #   MISE_ENV=aws-real mise exec -- npm run test:runtime
-# To delete the old test resources, use this command:
+# To list the old test resources, use this command. Add --delete to delete them:
 #   MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep
 # Enter your own values below.
 [env]

@@ -1,15 +1,15 @@
-# @pauldeng/node-red-aws-secrets-manager
+# @pauldeng/node-red-contrib-aws-secrets-manager
 
 This package has the `aws3-secrets-manager` node for Node-RED. The node runs AWS Secrets Manager operations with the AWS SDK for JavaScript v3. It needs Node-RED 5 or newer and Node.js 24 or newer.
 
-> **Warning:** Do not connect a Debug node to a node that reads a secret value. Debug nodes show secret values in the Debug sidebar.
+> **Warning:** Do not connect a Debug node to a node that reads a secret value. Debug nodes show secret values in the Debug sidebar. If `createSecret` or `putSecretValue` fails, a Catch node receives the original message, with the secret value in `msg.payload`. In the Catch flow, use only `msg.error`.
 
 ## Install
 
 Run this command in your Node-RED user directory:
 
 ```
-npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-secrets-manager
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-secrets-manager
 ```
 
 Then restart Node-RED. If you use the Palette Manager, install the core package too. Then restart Node-RED after each install. The node cannot select a configuration node before the restart.
@@ -38,3 +38,5 @@ The node does not log secret values and does not show them in its status. The he
 ## License
 
 [MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)
+
+The node icon (`nodes/icons/`) is the AWS Secrets Manager icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it.

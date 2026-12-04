@@ -1,15 +1,15 @@
-# @pauldeng/node-red-aws-core
+# @pauldeng/node-red-contrib-aws
 
 This package has the `aws3-config` configuration node for Node-RED. It also has the API for the AWS service packages. It uses the AWS SDK for JavaScript v3. It needs Node-RED 5 or newer and Node.js 24 or newer.
 
-This package has no service node. Install it with a service package, for example `@pauldeng/node-red-aws-dynamodb` or `@pauldeng/node-red-aws-secrets-manager`.
+This package has no service node. Install it with a service package, for example `@pauldeng/node-red-contrib-aws-dynamodb` or `@pauldeng/node-red-contrib-aws-secrets-manager`.
 
 ## Install
 
 Run this command in your Node-RED user directory:
 
 ```
-npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-dynamodb
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb
 ```
 
 Then restart Node-RED. If you use the Palette Manager, restart Node-RED after each install. The service node cannot select a configuration node before the restart.

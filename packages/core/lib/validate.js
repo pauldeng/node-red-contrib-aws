@@ -45,6 +45,7 @@ function resolveSettings(config, creds) {
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") throw invalid("endpoint must be an http or https URL");
     if (url.username || url.password) throw invalid("endpoint must not contain a user name or password");
+    if (/[?#]/.test(config.endpoint)) throw invalid("endpoint must not contain a query or a fragment");
     settings.endpoint = url.href;
   }
 

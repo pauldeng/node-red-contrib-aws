@@ -50,7 +50,7 @@ Run the real AWS tests from a developer PC only. Do not run them in CI. They cre
 
 3. Enter the access key and the secret key in `mise.aws-real.local.toml`. Set `AWS_REGION` to a region that the policy permits. Git does not track this file.
 4. Run the tests: `MISE_ENV=aws-real mise exec -- npm run test:runtime`.
-5. Delete old test resources: `MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep`.
+5. List old test resources: `MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep`. Make sure that no other test run uses them. Then add `--delete` to delete them.
 
 The mode `real` is active only if `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` are all set. The credentials can be `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` (and an optional `AWS_SESSION_TOKEN`), or `AWS_PROFILE`. If one is missing, the run fails at once. It never switches to LocalStack. Do not set `AWS_ENDPOINT_URL`. Credentials that are only in `~/.aws` do not select the mode.
 
@@ -60,22 +60,23 @@ Real AWS differs from LocalStack in some cases. For example, after you delete a 
 
 ## Resource names, the run ID, and the sweep
 
-Each test process makes resources with the name `nrtest-<runId>-<name>`.
+Each target (`startTarget()`) makes resources with the name `nrtest-<runId>-<name>`.
 
-- The run ID is 8 lowercase hexadecimal characters. The helper makes a random ID for each process. To set it, use `AWS_TEST_RUN_ID`.
+- The run ID is 8 lowercase hexadecimal characters. The helper makes a random ID for each call of `startTarget()`. You cannot set it. Thus two runs almost never use the same names.
 - The helper deletes each table and secret that it created when the test ends, also after a failed test. The helper deletes each secret with `ForceDeleteWithoutRecovery`.
-- If a run stops before the cleanup, resources can remain. The sweep deletes them.
+- If AWS rejects a `createTable` or `createSecret` request of the helper, for example because the name is already in use, the helper does not delete the resource.
+- If a run stops before the cleanup, resources can remain. The sweep finds them.
 
 Commands of the helper:
 
-| Command                                               | Effect                                                       |
-| ----------------------------------------------------- | ------------------------------------------------------------ |
-| `node test/helpers/aws-target.js sweep`               | Deletes the `nrtest-*` tables and secrets older than 1 hour. |
-| `node test/helpers/aws-target.js sweep --dry-run`     | Lists them and deletes nothing.                              |
-| `node test/helpers/aws-target.js sweep --run-id <id>` | Deletes the resources of one run, of any age.                |
-| `node test/helpers/aws-target.js pull`                | Pulls the LocalStack image.                                  |
+| Command                                               | Effect                                                                      |
+| ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| `node test/helpers/aws-target.js sweep`               | Lists the `nrtest-*` tables and secrets older than 1 hour. Deletes nothing. |
+| `node test/helpers/aws-target.js sweep --delete`      | Deletes the `nrtest-*` tables and secrets older than 1 hour, of all runs.   |
+| `node test/helpers/aws-target.js sweep --run-id <id>` | Lists the resources of one run, of any age. Add `--delete` to delete them.  |
+| `node test/helpers/aws-target.js pull`                | Pulls the LocalStack image.                                                 |
 
-The sweep needs a target. For real AWS, set `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` (use `MISE_ENV=aws-real`). For LocalStack, set `AWS_ENDPOINT_URL` to a started container. The sweep never starts a container.
+The sweep stops with an error on an unknown argument. The sweep needs a target. For real AWS, set `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` (use `MISE_ENV=aws-real`). For LocalStack, set `AWS_ENDPOINT_URL` to a started container. The sweep never starts a container.
 
 ## IAM policy for the tests
 

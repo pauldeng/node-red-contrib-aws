@@ -3,9 +3,19 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-aws-core");
+const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-contrib-aws");
 const { toAwsNodeError } = require("../../packages/core/lib/errors");
 const { isPlainObject } = require("../../packages/core/lib/validate");
+
+test("normalize: a __proto__ key stays an own data key and never sets the prototype", () => {
+  const input = JSON.parse('{"$metadata":{},"__proto__":{"polluted":1},"Item":{"__proto__":{"x":2}}}');
+  const out = normalize(input);
+  for (const o of [out, out.Item]) assert.equal(Object.getPrototypeOf(o), Object.prototype);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(out, "__proto__").value, { polluted: 1 });
+  assert.equal(out.polluted, undefined);
+  assert.equal(out.Item.x, undefined);
+  assert.ok(!("$metadata" in out));
+});
 
 test("normalize: $metadata, Uint8Array, Set, Date", () => {
   const backing = new Uint8Array([1, 2, 3, 4, 5]);

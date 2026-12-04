@@ -1,5 +1,5 @@
 {
-  "name": "@third-party/node-red-aws-sts",
+  "name": "@your-scope/node-red-contrib-aws-sts",
   "version": "0.1.0",
   "license": "MIT",
   "keywords": [
@@ -23,7 +23,7 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@pauldeng/node-red-aws-core": ">=0.1.0 <1.0.0"
+    "@pauldeng/node-red-contrib-aws": ">=0.1.0 <1.0.0"
   },
   "dependencies": {
     "@aws-sdk/client-sts": "3.1184.0"

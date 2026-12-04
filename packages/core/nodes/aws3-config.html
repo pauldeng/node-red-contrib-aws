@@ -19,7 +19,12 @@
           if (v.trim() === "") return true;
           try {
             const url = new URL(v.trim());
-            return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
+            return (
+              (url.protocol === "http:" || url.protocol === "https:") &&
+              !url.username &&
+              !url.password &&
+              !/[?#]/.test(v)
+            );
           } catch {
             return false;
           }
@@ -94,7 +99,7 @@
   ### Properties
 
   : Region (string) : AWS region, for example `us-east-1`.
-  : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name or password in the URL. Leave the field empty to use the public AWS endpoint.
+  : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name, a password, a query, or a fragment in the URL. The endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust. Leave the field empty to use the public AWS endpoint.
   : Credentials (string) : `Default provider chain` or `Access keys`.
   : Access key ID, Secret key, Session token (string) : Fields for `Access keys`. The access key ID and the secret key are necessary. You can leave the session token empty.
 

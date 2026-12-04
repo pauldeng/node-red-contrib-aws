@@ -10,7 +10,7 @@ const { createHost, editorNodes } = require("./host");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const run = promisify(execFile);
-const CORE = "@pauldeng/node-red-aws-core";
+const CORE = "@pauldeng/node-red-contrib-aws";
 const stack = new AsyncDisposableStack();
 let host, t;
 before(async () => {
@@ -35,16 +35,23 @@ const CONTENT = {
     allowed: /^(index\.js|lib\/[\w-]+\.js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
   },
   dynamodb: {
-    required: ["nodes/aws3-dynamodb.js", "nodes/aws3-dynamodb.html", "examples/01-put-and-get.json"],
-    allowed: /^(nodes\/aws3-dynamodb\.(js|html)|examples\/[\w-]+\.json)$/,
+    required: [
+      "nodes/aws3-dynamodb.js",
+      "nodes/aws3-dynamodb.html",
+      "nodes/icons/aws3-dynamodb.svg",
+      "examples/01-put-and-get.json",
+    ],
+    allowed: /^(nodes\/aws3-dynamodb\.(js|html)|nodes\/icons\/aws3-dynamodb\.svg|examples\/[\w-]+\.json)$/,
   },
   secrets: {
     required: [
       "nodes/aws3-secrets-manager.js",
       "nodes/aws3-secrets-manager.html",
+      "nodes/icons/aws3-secrets-manager.svg",
       "examples/01-create-and-get-secret.json",
     ],
-    allowed: /^(nodes\/aws3-secrets-manager\.(js|html)|examples\/[\w-]+\.json)$/,
+    allowed:
+      /^(nodes\/aws3-secrets-manager\.(js|html)|nodes\/icons\/aws3-secrets-manager\.svg|examples\/[\w-]+\.json)$/,
   },
 };
 
@@ -129,7 +136,7 @@ test("service alone (no core) fails clearly and Node-RED keeps running; core add
   try {
     const ed = await editorNodes(nr);
     assert.ok(!ed.types.includes("aws3-dynamodb"), "service must not load without core");
-    const failed = ed.modules.find((m) => m.module === "@pauldeng/node-red-aws-dynamodb");
+    const failed = ed.modules.find((m) => m.module === "@pauldeng/node-red-contrib-aws-dynamodb");
     assert.equal(failed?.err?.code, "MODULE_NOT_FOUND", "the /nodes error is a missing module");
     assert.ok(
       nr.lines.some((l) => l.includes(CORE) && /Cannot find module|Error/i.test(l)),
@@ -158,7 +165,7 @@ test("plain npm install of the service installs the core peer; aws3-config is vi
   const ud = await host.userDir({ [CORE]: host.tgz.core });
   await host.install(ud, [host.tgz.dynamodb]);
   const pkg = JSON.parse(await readFile(path.join(ud, "package.json"), "utf8"));
-  assert.deepEqual(Object.keys(pkg.dependencies), ["@pauldeng/node-red-aws-dynamodb"]);
+  assert.deepEqual(Object.keys(pkg.dependencies), ["@pauldeng/node-red-contrib-aws-dynamodb"]);
   const nr = await host.start(ud, { env: t.childEnv });
   try {
     const ed = await editorNodes(nr);

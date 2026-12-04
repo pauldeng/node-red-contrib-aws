@@ -25,7 +25,8 @@ async function startStub() {
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    const id = JSON.parse(body).SecretId;
+    const { SecretId, Name } = JSON.parse(body);
+    const id = SecretId ?? Name;
     if (id === "hang") {
       res.on("close", () => events.emit("closed"));
       events.emit("hang");
@@ -88,6 +89,9 @@ const stepsFor = (n) => ({
   malformed: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "malformed" }`],
   errBody: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errbody" }`],
   errHtml: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errhtml" }`],
+  // Secret writes to the stub: the error body echoes the sentinel; no secret text may reach msg.error.
+  putErrBody: ["putSecretValue", { aws: "cfg2" }, `{ SecretId: "errbody", SecretString: "${SENTINEL}" }`],
+  createErrBody: ["createSecret", { aws: "cfg2" }, `{ Name: "errbody", SecretString: "${SENTINEL}" }`],
   hangTimeout: ["getSecretValue", { aws: "cfg2", timeout: 1 }, `{ SecretId: "hang" }`],
   hangClose: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "hang" }`],
 });
@@ -276,6 +280,21 @@ test(
     assert.equal(body.requestId, "req-stub-1");
   },
 );
+
+test("a failed secret write reaches Catch without the secret text in msg.error", stubOnly, async () => {
+  for (const [id, op] of [
+    ["putErrBody", "PutSecretValue"],
+    ["createErrBody", "CreateSecret"],
+  ]) {
+    const e = (await step(id)).err;
+    assert.ok(!e.dump.includes(SENTINEL), `${id}: ${e.dump}`);
+    assert.match(e.message, new RegExp(`${op} failed$`), id);
+    assert.equal(e.code, "InvalidRequestException", id);
+    assert.equal(e.causeName, "InvalidRequestException", id);
+    assert.equal(e.status, 400, id);
+    assert.equal(e.requestId, "req-stub-1", id);
+  }
+});
 
 test("a timeout is still TIMEOUT for getSecretValue", stubOnly, async () => {
   const hung = once(stub.events, "hang");

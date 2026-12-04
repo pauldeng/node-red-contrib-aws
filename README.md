@@ -6,18 +6,18 @@ Each AWS service has its own package and its own palette node. You install only 
 
 ## Packages
 
-| Package                                  | Contents                                                                                 |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `@pauldeng/node-red-aws-core`            | The `aws3-config` node and the API for service packages. Every service package needs it. |
-| `@pauldeng/node-red-aws-dynamodb`        | The `aws3-dynamodb` node. It has ten operations.                                         |
-| `@pauldeng/node-red-aws-secrets-manager` | The `aws3-secrets-manager` node. It has six operations.                                  |
+| Package                                          | Contents                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `@pauldeng/node-red-contrib-aws`                 | The `aws3-config` node and the API for service packages. Every service package needs it. |
+| `@pauldeng/node-red-contrib-aws-dynamodb`        | The `aws3-dynamodb` node. It has ten operations.                                         |
+| `@pauldeng/node-red-contrib-aws-secrets-manager` | The `aws3-secrets-manager` node. It has six operations.                                  |
 
 ## Install
 
 Run this command in your Node-RED user directory (normally `~/.node-red`):
 
 ```
-npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-dynamodb
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb
 ```
 
 Replace the DynamoDB package with the package of your service. Then restart Node-RED.
@@ -76,4 +76,4 @@ For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The node icons in `packages/*/nodes/icons/` are icons from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns them. The MIT license does not apply to them.

@@ -1,5 +1,5 @@
 {
-  "name": "@pauldeng/node-red-aws-secrets-manager",
+  "name": "@pauldeng/node-red-contrib-aws-secrets-manager",
   "version": "0.1.0",
   "description": "Node-RED node for AWS Secrets Manager (AWS SDK for JavaScript v3)",
   "license": "MIT",
@@ -34,7 +34,7 @@
     "CHANGELOG.md"
   ],
   "peerDependencies": {
-    "@pauldeng/node-red-aws-core": ">=0.1.0 <1.0.0"
+    "@pauldeng/node-red-contrib-aws": ">=0.1.0 <1.0.0"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "3.1184.0"

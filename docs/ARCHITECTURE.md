@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the design of the `@pauldeng/node-red-aws-*` packages. It lists the decisions, the contracts, and the rules that the code cannot show. For the use of the nodes, read the [root README](../README.md).
+This document describes the design of the `@pauldeng/node-red-contrib-aws*` packages. It lists the decisions, the contracts, and the rules that the code cannot show. For the use of the nodes, read the [root README](../README.md).
 
 ## Decisions
 
@@ -8,7 +8,7 @@ This document describes the design of the `@pauldeng/node-red-aws-*` packages. I
 
 The project has one core package and one package for each AWS service:
 
-- `@pauldeng/node-red-aws-core` has the `aws3-config` node and the public API.
+- `@pauldeng/node-red-contrib-aws` has the `aws3-config` node and the public API.
 - Each service package has one palette node with an operation select. The package depends on the core package and on the SDK client of its service.
 
 A user installs only the services that they use. This keeps the install and the palette small. A service package from another repository uses the same core API. The DynamoDB and Secrets Manager packages use only this API.
@@ -46,7 +46,7 @@ A service package lists the core package in `peerDependencies` only. It does not
 ```
 package.json              Private root. Workspaces, development tools, scripts.
 mise.toml                 The Node.js version for development.
-packages/core/            @pauldeng/node-red-aws-core
+packages/core/            @pauldeng/node-red-contrib-aws
   index.js                Public API.
   lib/run.js              registerService: the code that processes the input of every service node.
   lib/convert.js          normalize.
@@ -54,8 +54,8 @@ packages/core/            @pauldeng/node-red-aws-core
   lib/validate.js         parseNumber and the checks of the configuration node.
   nodes/aws3-config.*     The configuration node (runtime and editor).
   templates/              The editor template for service package authors.
-packages/dynamodb/        @pauldeng/node-red-aws-dynamodb (nodes/, examples/)
-packages/secrets-manager/ @pauldeng/node-red-aws-secrets-manager (nodes/, examples/)
+packages/dynamodb/        @pauldeng/node-red-contrib-aws-dynamodb (nodes/, examples/)
+packages/secrets-manager/ @pauldeng/node-red-contrib-aws-secrets-manager (nodes/, examples/)
 scripts/                  Package, editor, and async-style checks. The runtime test runner.
 test/                     helpers, unit, runtime, e2e, release.
 docs/                     This documentation.
@@ -104,7 +104,7 @@ Imported flows do not run the editor validators, so the runtime validates the fi
 
 - `region` must be a non-empty string.
 - `credMode` must be `chain` or `keys`. A missing value means `chain`.
-- `endpoint` must be empty or an http or https URL without a user name or password.
+- `endpoint` must be empty or an http or https URL without a user name, a password, a query, or a fragment.
 - The mode `keys` needs a non-empty `accessKeyId` and `secretAccessKey`. The node omits an empty `sessionToken`.
 
 The error messages are static. They never contain the endpoint or a credential.
@@ -187,7 +187,7 @@ The node wraps the client with `DynamoDBDocumentClient.from(raw, { marshallOptio
 
 - `getSecretValue`, `putSecretValue`, `describeSecret`, and `deleteSecret` have the field `secretId` for `SecretId`. `createSecret` has the same field for `Name`. `listSecrets` has no field.
 - `getSecretValue` is a `run` operation. The Output field is `value` (the default) or `response`. With `value`, a text secret is a string (also an empty string), and a binary secret is a Buffer. With Parse JSON on, the result is the parsed JSON value. A binary secret or invalid JSON fails with `PARSE_ERROR`. The message is static, because parser text can contain secret text.
-- A failed `getSecretValue` request gives a new error with the fixed message `GetSecretValue failed`. Its `cause` keeps only the error name, the error code, the HTTP status code, and the request ID. The original message can contain secret text.
+- A failed `getSecretValue`, `createSecret`, or `putSecretValue` request gives a new error with a fixed message, for example `GetSecretValue failed`. Its `cause` keeps only the error name, the error code, the HTTP status code, and the request ID. The original message can contain secret text.
 - The node never logs secret values and never puts them in the status.
 
 ## Tests
@@ -216,7 +216,7 @@ One helper, `test/helpers/aws-target.js`, decides where the runtime tests send A
 - In `none` mode, the tests that need AWS do not run. They show the message "set LOCALSTACK_AUTH_TOKEN or AWS_TEST_REAL=1". If `CI` is `true`, `none` is a failure.
 - The `local` mode uses the image `localstack/localstack:latest` with `SERVICES=dynamodb,secretsmanager,sts`. The tests do not pin the image tag. Each start logs the image digest and the version. `npm run test:runtime` starts one container and gives its URL to all test files in `AWS_ENDPOINT_URL`.
 - The child Node-RED process gets fixed dummy keys in `local` mode. In `real` mode it gets only the AWS variables of the selected credentials. It never gets the LocalStack token or the credentials of the host.
-- Every resource name is `nrtest-<runId>-<name>`. The run ID is 8 random hexadecimal characters for each process. The helper deletes each resource that it creates when the test ends, also after a failure.
+- Every resource name is `nrtest-<runId>-<name>`. The run ID is 8 random hexadecimal characters for each call of `startTarget()`. The helper deletes each resource that it creates when the test ends, also after a failure.
 - A portable test runs in both modes. A local-only test uses a blackhole or stub endpoint and does not run in `real` mode.
 - Tests that read after a write use `ConsistentRead: true`, so they also pass on real AWS.
 

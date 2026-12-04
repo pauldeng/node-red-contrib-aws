@@ -1,5 +1,5 @@
 {
-  "name": "node-red-aws-monorepo",
+  "name": "node-red-contrib-aws-monorepo",
   "private": true,
   "license": "MIT",
   "engines": {
