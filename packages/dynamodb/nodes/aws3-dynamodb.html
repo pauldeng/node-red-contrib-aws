@@ -8,10 +8,47 @@
       operation: {
         value: "get",
         validate: function (v) {
-          return v === "get" || v === "put";
+          return (
+            [
+              "get",
+              "put",
+              "update",
+              "delete",
+              "query",
+              "scan",
+              "batchGet",
+              "batchWrite",
+              "transactGet",
+              "transactWrite",
+            ].indexOf(v) !== -1
+          );
         },
       },
       table: { value: "" },
+      allPages: {
+        value: false,
+        validate: function (v) {
+          // Same rule as allPagesOf in packages/dynamodb/nodes/aws3-dynamodb.js: absent, true or false. The runtime
+          // checks it only for query and scan. The open dialog wins.
+          var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+          if (op !== "query" && op !== "scan") return true;
+          return v === undefined || typeof v === "boolean";
+        },
+      },
+      maxPages: {
+        value: 10,
+        validate: function (v) {
+          // Same rule as parseNumber in packages/core/lib/validate.js (integer 1-1000). The runtime checks it
+          // only for query and scan with allPages, so the hidden row never blocks a deploy. The open dialog wins.
+          var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+          var all = $("#node-input-allPages").length ? $("#node-input-allPages").prop("checked") : this.allPages;
+          if ((op !== "query" && op !== "scan") || all !== true) return true;
+          if (v === undefined || v === null || v === "") return true;
+          if (typeof v !== "number" && typeof v !== "string") return false;
+          var n = Number(String(v).trim());
+          return String(v).trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 1000;
+        },
+      },
       timeout: {
         value: 30,
         validate: function (v) {
@@ -32,6 +69,21 @@
     label: function () {
       return this.name || "dynamodb " + this.operation;
     },
+    oneditprepare: function () {
+      // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only the
+      // boolean true is on.
+      $("#node-input-allPages").prop("checked", this.allPages === true);
+      function update() {
+        var op = $("#node-input-operation").val();
+        $(".aws3-dynamodb-table").toggle(["get", "put", "update", "delete", "query", "scan"].indexOf(op) !== -1);
+        var paged = op === "query" || op === "scan";
+        $(".aws3-dynamodb-allpages").toggle(paged);
+        $(".aws3-dynamodb-maxpages").toggle(paged && $("#node-input-allPages").prop("checked"));
+      }
+      $("#node-input-operation").on("change", update);
+      $("#node-input-allPages").on("change", update);
+      update();
+    },
   });
 </script>
 
@@ -45,11 +97,29 @@
     <select id="node-input-operation">
       <option value="get">get</option>
       <option value="put">put</option>
+      <option value="update">update</option>
+      <option value="delete">delete</option>
+      <option value="query">query</option>
+      <option value="scan">scan</option>
+      <option value="batchGet">batchGet</option>
+      <option value="batchWrite">batchWrite</option>
+      <option value="transactGet">transactGet</option>
+      <option value="transactWrite">transactWrite</option>
     </select>
   </div>
-  <div class="form-row">
+  <div class="form-row aws3-dynamodb-table">
     <label for="node-input-table"><i class="fa fa-table"></i> Table</label>
     <input type="text" id="node-input-table" placeholder="table name" />
+  </div>
+  <div class="form-row aws3-dynamodb-allpages">
+    <label for="node-input-allPages"><i class="fa fa-files-o"></i> All pages</label>
+    <input type="checkbox" id="node-input-allPages" style="display: inline-block; width: auto; vertical-align: top" />
+    <span>Read every page. Refer to the help for memory use.</span>
+  </div>
+  <div class="form-row aws3-dynamodb-maxpages">
+    <label for="node-input-maxPages"><i class="fa fa-list-ol"></i> Max pages</label>
+    <input type="number" id="node-input-maxPages" min="1" max="1000" step="1" placeholder="10" style="width: 80px" />
+    pages (1–1000)
   </div>
   <div class="form-row">
     <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
@@ -63,7 +133,7 @@
 </script>
 
 <script type="text/markdown" data-help-name="aws3-dynamodb">
-  Reads or writes one item in an Amazon DynamoDB table.
+  Runs one Amazon DynamoDB operation for each message.
 
   ### Inputs
 
@@ -71,36 +141,80 @@
 
   ### Outputs
 
-  : payload (object) : Response of the operation without `$metadata`. Binary values are Buffers. Sets are arrays.
+  : payload (object) : Response of the operation without `$metadata`. Except for batchGet and batchWrite, binary values are Buffers and DynamoDB sets are arrays. Refer to Batch operations.
 
   ### Details
 
-  The node sends `msg.payload` to DynamoDB. If `msg.payload` has no `TableName` and the Table field is not empty, the node uses the Table field. The node converts JavaScript values to and from DynamoDB types.
+  The node sends `msg.payload` to DynamoDB. Only the operations get, put, update, delete, query, and scan have a Table field. If `msg.payload.TableName` is undefined, the node uses the Table field when it is not empty. The batch and transact operations have no Table field. The input has the names of the tables.
+
+  The node converts JavaScript values to and from DynamoDB types. Items are plain objects, not attribute-value maps.
 
   Operations:
 
-  : get : Reads one item. Supply `Key` in `msg.payload`. The item is in `msg.payload.Item`. Refer to [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html).
-  : put : Writes one item. Supply `Item` in `msg.payload`. Refer to [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html).
+  : get : Reads one item. Input: `Key`. Output: `Item`. Refer to [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html).
+  : put : Writes one item. Input: `Item`, optional `ConditionExpression`. Refer to [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html).
+  : update : Changes the attributes of one item. Input: `Key`, `UpdateExpression`, `ExpressionAttributeValues`. Refer to [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html).
+  : delete : Deletes one item. Input: `Key`, optional `ConditionExpression`. Refer to [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html).
+  : query : Reads the items that have one partition key. Input: `KeyConditionExpression`, `ExpressionAttributeValues`. Refer to [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html).
+  : scan : Reads the items of a table or an index. Input: optional `FilterExpression`. Refer to [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html).
+  : batchGet : Reads up to 100 items from one or more tables. Input: `RequestItems`. Refer to [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html).
+  : batchWrite : Puts or deletes up to 25 items in one or more tables. Input: `RequestItems`. Refer to [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html).
+  : transactGet : Reads up to 100 items in one transaction. Input: `TransactItems`. Refer to [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html).
+  : transactWrite : Writes up to 100 items in one transaction. Input: `TransactItems`. Refer to [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html).
+
+  ### All pages (query and scan)
+
+  If the All pages field is off, the node reads one page. The output is the response of AWS.
+
+  If the All pages field is on, the node reads the pages one after the other. It stops when a response has no `LastEvaluatedKey` or an empty `LastEvaluatedKey`. The output is `{ Items, Count, ScannedCount }`. `Items` is not present if no page has `Items` (for example, if the input has `Select: "COUNT"`). If the input has `ExclusiveStartKey`, the node starts at this key.
+
+  If the input has `Limit`, the node sends it with each request. `Limit` is the maximum number of items that DynamoDB evaluates for one page, before a filter. A page can have fewer items than `Limit`, or no items. If a page ends exactly at `Limit`, DynamoDB can return a `LastEvaluatedKey`. The node then sends one more request, and this request can return no items.
+
+  The Max pages field sets the maximum number of requests, from 1 to 1000 (default 10). If the last permitted response has a `LastEvaluatedKey` that is not empty, the message fails with `PAGE_LIMIT`. This error does not prove that there are more items. The error gives no key.
+
+  To continue, increase the Max pages field and deploy the flow. Then send the message again. Or turn off the All pages field, and send each `LastEvaluatedKey` as the next `ExclusiveStartKey`.
+
+  > [!WARNING]
+  > Turn on the All pages field only for results that fit in memory. The node keeps all items of all pages in memory until it sends the message. Node.js uses more memory than the size of the DynamoDB responses, and the amount has no fixed limit. Use a low Max pages value.
+
+  ### Batch operations
+
+  The batch operations do not retry. If DynamoDB does not process some requests, the output has `UnprocessedItems` (batchWrite) or `UnprocessedKeys` (batchGet). The node does not change these values. A DynamoDB set stays a `Set`, so that a retry writes the same types. The output of the batch operations has no other conversion than the removal of `$metadata`.
+
+  To retry batchWrite, send `msg.payload = { RequestItems: msg.payload.UnprocessedItems }` to the node. To retry batchGet, send `msg.payload = { RequestItems: msg.payload.UnprocessedKeys }`.
+
+  ### Limits
+
+  - A JavaScript Number holds an integer from -(2<sup>53</sup> - 1) to 2<sup>53</sup> - 1 only. The SDK rejects a Number outside this range when the node writes it. To write an integer outside this range, use a `BigInt` in a Function node.
+  - The node returns a DynamoDB integer outside this range as a `BigInt`. If a number outside this range has a decimal part or an exponent, the SDK fails when the node reads it. A decimal number in this range keeps the precision of a JavaScript Number only.
+  - The node returns DynamoDB sets as arrays, except in the batch operations. To write a set, make a `Set` in a Function node, for example `new Set(["a", "b"])`.
+  - The SDK rejects a `Date` value in an item. Write a string (for example an ISO 8601 date) instead.
+
+  ### Timeout and close
 
   The Timeout field sets a time limit for each message, from 1 to 900 seconds (default 30). The time limit applies to the complete operation. If the operation is not complete in this time, the node cancels the request. When Node-RED stops the node (for example, when you deploy a change to it), the node cancels the messages that are not complete. Those messages do not go to a Catch node.
 
-  The AWS configuration node supplies the region, the endpoint, and the credentials.
+  The AWS configuration node supplies the region, the endpoint, and the credentials. The node processes messages at the same time, so the order of the output messages can differ from the order of the input messages.
+
+  ### Errors
 
   If the node configuration is not valid, the node shows the error code in a red ring. Each message then fails with the same error code. A Catch node receives the code in `msg.error.code`.
 
   : NO_CONFIG : The node has no AWS configuration node.
-  : INVALID_CONFIG : The AWS configuration node, the operation, or the timeout is not valid.
+  : INVALID_CONFIG : The AWS configuration node, the operation, the timeout, All pages, or Max pages is not valid. All pages must be `true` or `false`. The string `"true"` is not valid.
 
   If a message fails, the node sends the original message to a Catch node and shows the error code in a red ring. The node removes the status after the next operation is complete without an error. The error code is in `msg.error.code`. For an error from AWS or the network, `msg.error.cause` contains the original error. An AWS service error also has `$metadata`.
 
   : INVALID_INPUT : `msg.payload` is not a plain object (for example a string, an array, a Date, or a Buffer).
   : TIMEOUT : The operation was not complete before the time limit.
-  : AWS error name : AWS rejected the request (for example `ResourceNotFoundException`).
+  : PAGE_LIMIT : The last permitted response of query or scan has a `LastEvaluatedKey` that is not empty.
+  : AWS error name : AWS rejected the request (for example `ResourceNotFoundException` or `ConditionalCheckFailedException`).
   : System error code : A network or system error occurred (for example `ECONNREFUSED`).
   : AWS_ERROR : Any other failure without a code.
 
   ### References
 
-  - [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html) - input and output of `get`
-  - [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html) - input and output of `put`
+  - [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html), [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html), [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html), [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html) - input and output of the item operations
+  - [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html), [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html) - input and output of `query` and `scan`
+  - [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html), [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html), [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html), [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html) - input and output of the batch and transact operations
 </script>

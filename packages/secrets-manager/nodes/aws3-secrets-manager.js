@@ -1,0 +1,79 @@
+"use strict";
+const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-aws-core");
+const sm = require("@aws-sdk/client-secrets-manager");
+
+const secretId = { secretId: "SecretId" };
+
+// output: absent/null/"" -> value (the default). parseJson: absent -> false, else only the booleans true and false.
+// It matters only when the output is the value. Same rules as the editor validators.
+function validateConfig(config) {
+  const o = config.output;
+  if (o !== undefined && o !== null && o !== "" && o !== "value" && o !== "response") {
+    throw new AwsNodeError("INVALID_CONFIG", "output must be value or response");
+  }
+  const p = config.parseJson;
+  if (o !== "response" && p !== undefined && typeof p !== "boolean") {
+    throw new AwsNodeError("INVALID_CONFIG", "parseJson must be true or false");
+  }
+}
+
+// A failure of GetSecretValue can hold secret text (for example the SDK parser quotes a malformed response body).
+// Keep only the safe fields in a new error. Core then classifies it with its own rules (code, name, $metadata) and
+// wraps it. A timeout or close needs no case here: core aborts first and classifies by the abort reason, so the
+// error of the aborted call never wins the race (tested in test/runtime/secrets.test.js).
+function sanitize(err) {
+  const safe = new Error("GetSecretValue failed");
+  if (typeof err?.name === "string") safe.name = err.name;
+  const inner = err?.name === "AggregateError" && Array.isArray(err.errors) ? err.errors : [];
+  safe.code = [err, ...inner].map((e) => e?.code).find((c) => typeof c === "string" && c !== "");
+  if (err?.$metadata) {
+    const { httpStatusCode, requestId } = err.$metadata;
+    safe.$metadata = { httpStatusCode, requestId };
+  }
+  return safe;
+}
+
+// The secret as a string (also ""), parsed when asked, else the binary as a Buffer.
+// PARSE_ERROR messages are static and carry no cause: parser text can hold secret content.
+function extractValue(out, parseJson) {
+  if (out.SecretString !== undefined) {
+    if (!parseJson) return out.SecretString;
+    try {
+      return JSON.parse(out.SecretString);
+    } catch {
+      throw new AwsNodeError("PARSE_ERROR", "The secret is not valid JSON");
+    }
+  }
+  if (parseJson) throw new AwsNodeError("PARSE_ERROR", "A binary secret cannot be parsed as JSON");
+  return Buffer.from(out.SecretBinary);
+}
+
+module.exports = function (RED) {
+  registerService(RED, {
+    type: "aws3-secrets-manager",
+    client: sm.SecretsManagerClient,
+    operations: {
+      getSecretValue: {
+        fields: secretId,
+        validate: validateConfig,
+        run: async ({ client, input, config, signal }) => {
+          let out;
+          try {
+            out = await client.send(new sm.GetSecretValueCommand(input), { abortSignal: signal });
+          } catch (err) {
+            throw sanitize(err);
+          }
+          return config.output === "response" ? normalize(out) : extractValue(out, config.parseJson === true);
+        },
+      },
+      createSecret: { command: sm.CreateSecretCommand, fields: { secretId: "Name" } },
+      putSecretValue: { command: sm.PutSecretValueCommand, fields: secretId },
+      describeSecret: { command: sm.DescribeSecretCommand, fields: secretId },
+      listSecrets: { command: sm.ListSecretsCommand },
+      deleteSecret: { command: sm.DeleteSecretCommand, fields: secretId },
+    },
+  });
+};
+// For the unit tests only.
+module.exports.extractValue = extractValue;
+module.exports.validateConfig = validateConfig;

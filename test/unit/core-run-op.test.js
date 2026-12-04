@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const { registerService, AwsNodeError } = require("@pdeng/node-red-aws-core");
+const { registerService, AwsNodeError } = require("@pauldeng/node-red-aws-core");
 
 function setup(spec, configs) {
   let Ctor;

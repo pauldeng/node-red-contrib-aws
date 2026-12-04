@@ -1,5 +1,5 @@
 {
-  "name": "@pdeng/node-red-aws-dynamodb",
+  "name": "@pauldeng/node-red-aws-dynamodb",
   "version": "0.1.0",
   "description": "Node-RED node for Amazon DynamoDB (AWS SDK for JavaScript v3, DocumentClient)",
   "license": "MIT",
@@ -14,7 +14,7 @@
   "node-red": {
     "version": ">=5.0.0",
     "dependencies": [
-      "@pdeng/node-red-aws-core"
+      "@pauldeng/node-red-aws-core"
     ],
     "nodes": {
       "aws3-dynamodb": "nodes/aws3-dynamodb.js"
@@ -24,10 +24,11 @@
     "nodes/",
     "examples/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "peerDependencies": {
-    "@pdeng/node-red-aws-core": ">=0.1.0 <1.0.0"
+    "@pauldeng/node-red-aws-core": ">=0.1.0 <1.0.0"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.1184.0",

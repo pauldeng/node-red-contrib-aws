@@ -27,7 +27,7 @@ function registerService(RED, spec) {
         throw new AwsNodeError("NO_CONFIG", "No AWS config node (aws3-config) is selected");
       }
       if (configNode.configError) throw configNode.configError;
-      if (!Object.hasOwn(spec.operations, config.operation)) {
+      if (typeof config.operation !== "string" || !Object.hasOwn(spec.operations, config.operation)) {
         throw new AwsNodeError("INVALID_CONFIG", "Unknown operation");
       }
       op = spec.operations[config.operation];

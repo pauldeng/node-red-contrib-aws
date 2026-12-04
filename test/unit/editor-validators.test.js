@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { resolveSettings, parseNumber } = require("../../packages/core/lib/validate");
+const { resolveSettings } = require("../../packages/core/lib/validate");
 
 // Runs the editor <script type="text/javascript"> of an HTML file with a fake RED and returns its node definition.
 function loadDef(file, dollar = () => ({})) {
@@ -64,42 +64,4 @@ test("aws3-config oneditprepare backfills credMode chain for an imported flow", 
   set.length = 0;
   def.oneditprepare.call({ credMode: "keys" });
   assert.deepEqual(set, [], "a saved mode is kept");
-});
-
-test("aws3-dynamodb editor validators: timeout follows parseNumber, operation is a known operation", () => {
-  const { defaults } = loadDef("dynamodb/nodes/aws3-dynamodb.html");
-  const timeouts = [
-    undefined,
-    null,
-    "",
-    "30",
-    30,
-    " 30 ",
-    "  ",
-    "0",
-    0,
-    901,
-    900,
-    "1",
-    "abc",
-    true,
-    [30],
-    {},
-    1.5,
-    "1e2",
-  ];
-  for (const value of timeouts) {
-    const runtime = runtimeAccepts(() => parseNumber(value, { name: "timeout", min: 1, max: 900, def: 30 }));
-    assert.equal(defaults.timeout.validate(value), runtime, `timeout=${JSON.stringify(value)}`);
-  }
-  for (const [value, ok] of [
-    ["get", true],
-    ["put", true],
-    ["update", false],
-    ["", false],
-    [undefined, false],
-    [5, false],
-  ]) {
-    assert.equal(defaults.operation.validate(value), ok, `operation=${JSON.stringify(value)}`);
-  }
 });

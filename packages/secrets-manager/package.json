@@ -1,0 +1,39 @@
+{
+  "name": "@pauldeng/node-red-aws-secrets-manager",
+  "version": "0.1.0",
+  "description": "Node-RED node for AWS Secrets Manager (AWS SDK for JavaScript v3)",
+  "license": "MIT",
+  "keywords": [
+    "node-red",
+    "aws",
+    "secrets-manager"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "node-red": {
+    "version": ">=5.0.0",
+    "dependencies": [
+      "@pauldeng/node-red-aws-core"
+    ],
+    "nodes": {
+      "aws3-secrets-manager": "nodes/aws3-secrets-manager.js"
+    }
+  },
+  "files": [
+    "nodes/",
+    "examples/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "peerDependencies": {
+    "@pauldeng/node-red-aws-core": ">=0.1.0 <1.0.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "3.1184.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

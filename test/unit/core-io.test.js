@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { registerService, AwsNodeError, normalize } = require("@pdeng/node-red-aws-core");
+const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-aws-core");
 const { toAwsNodeError } = require("../../packages/core/lib/errors");
 const { isPlainObject } = require("../../packages/core/lib/validate");
 

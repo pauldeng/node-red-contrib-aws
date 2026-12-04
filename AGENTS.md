@@ -1,4 +1,4 @@
-# Agent guide — @pdeng/node-red-aws-*
+# Agent guide — @pauldeng/node-red-aws-*
 
 npm workspaces monorepo: `packages/core` (config node `aws3-config` + public API `registerService`), and one package per AWS service built only on that API. Follow user instructions and existing authorization. Local completion does not require a commit or release.
 

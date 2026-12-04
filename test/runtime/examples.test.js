@@ -27,36 +27,50 @@ for (const pkg of readdirSync(packages)) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) examples.push(path.join(dir, file));
 }
 
-test("examples exist", () => assert.ok(examples.length > 0));
-
-// The documented output of each example, keyed by file name.
+// What each example needs and what its output Debug node must show, keyed by the path relative to packages/.
+// `tableName` (optional): the harness creates this DynamoDB table first.
+// `check(payload)`: asserts `msg.payload`, which is what the output Debug node shows.
 const expected = {
-  "01-put-and-get.json": { tableName: "example", item: { id: "42", name: "example" } },
+  "dynamodb/examples/01-put-and-get.json": {
+    tableName: "example",
+    check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
+  },
+  "secrets-manager/examples/01-create-and-get-secret.json": {
+    check: (payload) => assert.deepEqual(payload, { user: "example", password: "not-a-real-password" }),
+  },
 };
 
+const rel = (file) => path.relative(packages, file).split(path.sep).join("/");
+
+test("the discovered examples are exactly the expected ones (a deleted or an unlisted example fails)", () => {
+  assert.deepEqual(examples.map(rel).sort(), Object.keys(expected).sort());
+});
+
 for (const file of examples) {
-  test(path.basename(file), async () => {
-    const want = expected[path.basename(file)];
+  test(rel(file), async () => {
+    const want = expected[rel(file)];
     assert.ok(want, "add the documented output of this example to `expected`");
     const flows = JSON.parse(await readFile(file, "utf8"));
     for (const n of flows) if (n.type === "aws3-config") n.endpoint = moto.endpoint;
 
-    const admin = new DynamoDBClient({
-      region: "us-east-1",
-      endpoint: moto.endpoint,
-      credentials: { accessKeyId: "test", secretAccessKey: "test" },
-    });
-    try {
-      await admin.send(
-        new CreateTableCommand({
-          TableName: want.tableName,
-          KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
-          AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
-          BillingMode: "PAY_PER_REQUEST",
-        }),
-      );
-    } finally {
-      admin.destroy();
+    if (want.tableName) {
+      const admin = new DynamoDBClient({
+        region: "us-east-1",
+        endpoint: moto.endpoint,
+        credentials: { accessKeyId: "test", secretAccessKey: "test" },
+      });
+      try {
+        await admin.send(
+          new CreateTableCommand({
+            TableName: want.tableName,
+            KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+            AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+            BillingMode: "PAY_PER_REQUEST",
+          }),
+        );
+      } finally {
+        admin.destroy();
+      }
     }
 
     await nr.deploy(flows);
@@ -66,6 +80,6 @@ for (const file of examples) {
     const out = await seen;
     const output = flows.find((n) => n.id === out.id);
     assert.equal(output.complete, "payload", `Catch fired: ${JSON.stringify(out.msg)}`);
-    assert.deepEqual(out.msg.Item, want.item);
+    want.check(out.msg); // with complete: "payload", the Debug message is msg.payload
   });
 }

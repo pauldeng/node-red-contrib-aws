@@ -1,6 +1,6 @@
 "use strict";
 // Test-only service node: proves validate() hooks and { run } operations through real Node-RED.
-const { registerService, AwsNodeError } = require("@pdeng/node-red-aws-core");
+const { registerService, AwsNodeError } = require("@pauldeng/node-red-aws-core");
 const { DynamoDBClient } = require("@aws-sdk/client-dynamodb");
 const { ListTablesCommand } = require("@aws-sdk/client-dynamodb");
 

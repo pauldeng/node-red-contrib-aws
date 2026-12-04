@@ -67,7 +67,7 @@ for (const [key, rel] of Object.entries(nodes)) {
   }
   const jsSrc = readFileSync(js, "utf8"),
     htmlSrc = readFileSync(html, "utf8");
-  // also accept registerService(RED, { type: "..." }) from @pdeng/node-red-aws-core
+  // also accept registerService(RED, { type: "..." }) from @pauldeng/node-red-aws-core
   const rtTypes = [
     ...jsSrc.matchAll(/(?:registerType\(\s*|registerService\(\s*RED\s*,\s*\{\s*type\s*:\s*)["'`]([^"'`]+)["'`]/g),
   ].map((m) => m[1]);

@@ -7,7 +7,8 @@
   },
   "workspaces": [
     "packages/core",
-    "packages/dynamodb"
+    "packages/dynamodb",
+    "packages/secrets-manager"
   ],
   "scripts": {
     "check": "node scripts/check-workspaces.mjs && node scripts/check-async-style.mjs packages scripts test",

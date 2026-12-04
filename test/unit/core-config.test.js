@@ -2,7 +2,7 @@
 // Pure logic: parseNumber, aws3-config validation, and service-node startup latching with a fake RED.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { registerService, AwsNodeError, parseNumber } = require("@pdeng/node-red-aws-core");
+const { registerService, AwsNodeError, parseNumber } = require("@pauldeng/node-red-aws-core");
 const { resolveSettings } = require("../../packages/core/lib/validate");
 
 const opts = { name: "timeout", min: 1, max: 900, def: 30 };
@@ -159,6 +159,19 @@ test("startup: each failure is latched, shown at once, and fails every message",
       assert.ok(!err.message.includes("secret detail"));
     }
   }
+});
+
+test("startup: a non-string operation (an array that stringifies to a real name) is INVALID_CONFIG with zero client calls", async () => {
+  let clientCalls = 0;
+  const make = setup(spec, { good: { client: () => (clientCalls++, {}) } });
+  for (const operation of [["ok"], { toString: () => "ok" }, 5, null, undefined]) {
+    const node = make({ aws: "good", operation });
+    assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "INVALID_CONFIG" }]);
+    const { sent, err } = await send(node, { payload: {} });
+    assert.equal(sent.length, 0);
+    assert.equal(err.code, "INVALID_CONFIG");
+  }
+  assert.equal(clientCalls, 0);
 });
 
 test("startup: valid configs show no status; timeout accepts undefined, '', '30'", async () => {
