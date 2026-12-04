@@ -1,0 +1,40 @@
+# @pauldeng/node-red-aws-secrets-manager
+
+This package has the `aws3-secrets-manager` node for Node-RED. The node runs AWS Secrets Manager operations with the AWS SDK for JavaScript v3. It needs Node-RED 5 or newer and Node.js 24 or newer.
+
+> **Warning:** Do not connect a Debug node to a node that reads a secret value. Debug nodes show secret values in the Debug sidebar.
+
+## Install
+
+Run this command in your Node-RED user directory:
+
+```
+npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-secrets-manager
+```
+
+Then restart Node-RED. If you use the Palette Manager, install the core package too. Then restart Node-RED after each install. The node cannot select a configuration node before the restart.
+
+## Operations
+
+| Operation        | Purpose                          |
+| ---------------- | -------------------------------- |
+| `getSecretValue` | Read a secret.                   |
+| `createSecret`   | Create a secret.                 |
+| `putSecretValue` | Store a new version of a secret. |
+| `describeSecret` | Read the metadata of a secret.   |
+| `listSecrets`    | List the secrets.                |
+| `deleteSecret`   | Delete a secret.                 |
+
+For `getSecretValue`, the Output field selects the secret (`value`, the default) or the complete response (`response`). When Output is `value`, the Parse JSON field parses a text secret as JSON.
+
+The node does not log secret values and does not show them in its status. The help text of the node (in the Node-RED editor sidebar) has the input keys and the error codes. The package has the example flow `01-create-and-get-secret`.
+
+## Documentation
+
+- [Root README](https://github.com/pauldeng/node-red-contrib-aws/blob/main/README.md)
+- [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md)
+- [Architecture](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/ARCHITECTURE.md)
+
+## License
+
+[MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)

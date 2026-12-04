@@ -2,16 +2,14 @@ name: CI
 on:
   pull_request:
   push: { branches: [main] }
-  workflow_dispatch:
 permissions: { contents: read }
-# One group for each event, so a push to main never cancels a manual real-AWS run (and the reverse). Only a pull request cancels.
+# One group for each event. Only a pull request cancels an older run.
 concurrency:
   group: "ci-${{ github.event_name }}-${{ github.ref }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   fast:
     name: lint, unit, contracts (Node ${{ matrix.node }})
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy: { fail-fast: false, matrix: { node: ["24", "26"] } } # 24 = engines floor
@@ -27,7 +25,6 @@ jobs:
   editor:
     name: editor tests (Node 26)
     needs: fast
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -63,36 +60,3 @@ jobs:
         timeout-minutes: 6
         env:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
-  # Manual run against a sandbox AWS account through an OIDC role. Never part of the pull request gate.
-  real-aws:
-    name: runtime tests against real AWS
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions: { id-token: write, contents: read }
-    env:
-      AWS_TEST_REAL: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with: { node-version: "24", cache: npm }
-      - run: npm ci
-      # Every resource of this run is named nrtest-<id>-*. The id is 8 hex characters from the run id and the attempt.
-      - name: Set the test run id
-        run: echo "AWS_TEST_RUN_ID=$(printf '%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-8)" >> "$GITHUB_ENV"
-      - uses: aws-actions/configure-aws-credentials@v6
-        id: creds
-        with:
-          role-to-assume: ${{ vars.AWS_TEST_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_TEST_REGION }}
-      - run: npm run test:runtime
-        timeout-minutes: 12
-      # Both cleanup steps run after a failed, timed out or canceled test step. They need working credentials.
-      - name: Delete the resources of this run
-        if: always() && steps.creds.outcome == 'success'
-        run: node test/helpers/aws-target.js sweep --run-id "$AWS_TEST_RUN_ID"
-        timeout-minutes: 5
-      - name: Delete older leftover resources
-        if: always() && steps.creds.outcome == 'success'
-        run: node test/helpers/aws-target.js sweep
-        timeout-minutes: 5

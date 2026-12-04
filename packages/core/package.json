@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Shared AWS config node and service-node API for Node-RED (AWS SDK for JavaScript v3)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pauldeng/node-red-contrib-aws.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/pauldeng/node-red-contrib-aws/issues"
+  },
+  "homepage": "https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/core#readme",
   "keywords": [
     "node-red",
     "aws"

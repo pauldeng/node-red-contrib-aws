@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Node-RED node for AWS Secrets Manager (AWS SDK for JavaScript v3)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pauldeng/node-red-contrib-aws.git",
+    "directory": "packages/secrets-manager"
+  },
+  "bugs": {
+    "url": "https://github.com/pauldeng/node-red-contrib-aws/issues"
+  },
+  "homepage": "https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/secrets-manager#readme",
   "keywords": [
     "node-red",
     "aws",

@@ -1,0 +1,42 @@
+# @pauldeng/node-red-aws-dynamodb
+
+This package has the `aws3-dynamodb` node for Node-RED. The node runs Amazon DynamoDB operations with the AWS SDK for JavaScript v3 document client. Items are plain JavaScript objects. It needs Node-RED 5 or newer and Node.js 24 or newer.
+
+## Install
+
+Run this command in your Node-RED user directory:
+
+```
+npm install @pauldeng/node-red-aws-core @pauldeng/node-red-aws-dynamodb
+```
+
+Then restart Node-RED. If you use the Palette Manager, install the core package too. Then restart Node-RED after each install. The node cannot select a configuration node before the restart.
+
+## Operations
+
+| Operation       | Purpose                                     |
+| --------------- | ------------------------------------------- |
+| `get`           | Read one item.                              |
+| `put`           | Write one item.                             |
+| `update`        | Change the attributes of one item.          |
+| `delete`        | Delete one item.                            |
+| `query`         | Read the items that have one partition key. |
+| `scan`          | Read the items of a table or an index.      |
+| `batchGet`      | Read up to 100 items.                       |
+| `batchWrite`    | Put or delete up to 25 items.               |
+| `transactGet`   | Read up to 100 items in one transaction.    |
+| `transactWrite` | Write up to 100 items in one transaction.   |
+
+For `query` and `scan`, the All pages field reads every page. The Max pages field limits the requests. If more pages remain, the message fails with `PAGE_LIMIT`. The batch operations do not retry. They return `UnprocessedItems` and `UnprocessedKeys`.
+
+The help text of the node (in the Node-RED editor sidebar) has the input keys, the limits, and the error codes. The package has the example flow `01-put-and-get`.
+
+## Documentation
+
+- [Root README](https://github.com/pauldeng/node-red-contrib-aws/blob/main/README.md)
+- [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md)
+- [Architecture](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/ARCHITECTURE.md)
+
+## License
+
+[MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)

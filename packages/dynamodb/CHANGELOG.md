@@ -10,5 +10,5 @@ This package has the `aws3-dynamodb` node with ten operations.
 - Added the example flow `01-put-and-get`. It writes an item and then reads the item.
 - Added the operations `update`, `delete`, `query`, `scan`, `batchGet`, `batchWrite`, `transactGet`, and `transactWrite`.
 - Added the All pages and Max pages fields for `query` and `scan`. The All pages field must be `true`, `false`, or not present (the same as `false`). Any other saved value, for example the string `"true"`, fails with `INVALID_CONFIG`.
-- The All pages field stops at a response with no `LastEvaluatedKey` or an empty `LastEvaluatedKey`. If the last permitted response has a `LastEvaluatedKey` that is not empty, the message fails with `PAGE_LIMIT`. This error does not prove that there are more items.
+- The All pages field stops at a response with no `LastEvaluatedKey` or an empty `LastEvaluatedKey`. If the last permitted response has a `LastEvaluatedKey` that is not empty, the message fails with `PAGE_LIMIT`. This error does not mean that more items are present.
 - The `batchGet` and `batchWrite` operations return `UnprocessedKeys` and `UnprocessedItems` with their Sets. A retry writes the same types. The output of these two operations has no other conversion than the removal of `$metadata`.
