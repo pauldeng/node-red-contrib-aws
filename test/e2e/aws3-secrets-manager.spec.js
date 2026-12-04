@@ -1,0 +1,230 @@
+"use strict";
+/* global RED -- runs in the browser, inside page.evaluate */
+// aws3-secrets-manager dialog: persist and reopen, per-operation rows, the parseJson checkbox pitfall, validators in
+// the open dialog and on saved state, imported node without optional properties, both themes, wide and narrow.
+const { test, expect, useNodeRed } = require("./fixtures");
+const E = require("./editor");
+
+const nr = useNodeRed();
+const P = "node-input";
+const OPS = ["getSecretValue", "createSecret", "putSecretValue", "describeSecret", "listSecrets", "deleteSecret"];
+const flowOf = (...nodes) => [E.TAB, { ...E.CONFIG }, ...nodes];
+const label = (page, id) => page.evaluate((id) => RED.utils.getNodeLabel(RED.nodes.node(id)), id);
+const sm = (props) => E.service("aws3-secrets-manager", "sm1", props);
+
+test("persist and reopen: every field survives, parseJson is a real boolean", async ({ page }) => {
+  await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await E.setField(page, `#${P}-name`, "db password");
+  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.setField(page, `#${P}-secretId`, "prod/db");
+  await page.selectOption(`#${P}-output`, "value");
+  await page.setChecked(`#${P}-parseJson`, true);
+  await E.setField(page, `#${P}-timeout`, 45);
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+
+  const saved = await E.savedFlow(nr, "sm1");
+  expect(saved).toMatchObject({
+    name: "db password",
+    aws: "cfg1",
+    operation: "getSecretValue",
+    secretId: "prod/db",
+    output: "value",
+  });
+  expect(saved.parseJson).toBe(true);
+  expect(Number(saved.timeout)).toBe(45);
+
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await expect(page.locator(`#${P}-name`)).toHaveValue("db password");
+  await expect(page.locator(`#${P}-operation`)).toHaveValue("getSecretValue");
+  await expect(page.locator(`#${P}-secretId`)).toHaveValue("prod/db");
+  await expect(page.locator(`#${P}-output`)).toHaveValue("value");
+  await expect(page.locator(`#${P}-parseJson`)).toBeChecked();
+  await expect(page.locator(`#${P}-timeout`)).toHaveValue("45");
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+
+  // Turn parseJson off: it must save as the boolean false (never the string "false") and reopen unchecked.
+  await page.setChecked(`#${P}-parseJson`, false);
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked();
+  await E.expectRows(page, P, { output: true, parseJson: true });
+
+  // Output response saves too, and hides parseJson.
+  await page.selectOption(`#${P}-output`, "response");
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  expect(await E.savedFlow(nr, "sm1")).toMatchObject({ output: "response", parseJson: false });
+});
+
+test('checkbox pitfall: a saved string "false" opens unchecked and saves as the boolean false', async ({ page }) => {
+  await nr.deploy(flowOf(sm({ operation: "getSecretValue", output: "value", parseJson: "false" })));
+  await E.gotoEditor(page, nr);
+  // The saved state is not valid: parseJson must be a boolean.
+  expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: false, errors: ["parseJson"], badge: true });
+  await E.openNode(page, "sm1");
+  await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked(); // Node-RED alone would check it
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page);
+  expect(await page.evaluate(() => RED.nodes.node("sm1").parseJson)).toBe(false);
+  expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: true, errors: [], badge: false });
+  await E.deployFromEditor(page, nr);
+  expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
+});
+
+test("per-operation rows, and the timeout validator in the same open dialog", async ({ page }) => {
+  await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  for (const op of OPS) {
+    await page.selectOption(`#${P}-operation`, op);
+    const get = op === "getSecretValue";
+    await E.expectRows(page, P, {
+      aws: true,
+      operation: true,
+      timeout: true,
+      name: true,
+      secretId: op !== "listSecrets",
+      output: get,
+      parseJson: get, // output is value (the default)
+    });
+  }
+  // parseJson follows the output: only for getSecretValue with output value.
+  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await page.selectOption(`#${P}-output`, "response");
+  await E.expectRows(page, P, { secretId: true, output: true, parseJson: false });
+  await page.selectOption(`#${P}-output`, "value");
+  await E.expectRows(page, P, { output: true, parseJson: true });
+  // output stays on response while the operation changes: no row comes back by itself.
+  await page.selectOption(`#${P}-output`, "response");
+  await page.selectOption(`#${P}-operation`, "listSecrets");
+  await E.expectRows(page, P, { secretId: false, output: false, parseJson: false });
+  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.expectRows(page, P, { secretId: true, output: true, parseJson: false });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  const timeout = `#${P}-timeout`;
+  for (const [value, valid] of [
+    ["0", false],
+    ["-1", false],
+    ["901", false],
+    ["", true],
+    ["1", true],
+    ["900", true],
+  ]) {
+    await E.setField(page, timeout, value);
+    await (valid ? E.noError(page, timeout) : E.hasError(page, timeout));
+  }
+  await E.closeDialog(page, { save: false });
+});
+
+test("validators in the open dialog: a saved output that is not valid is marked until fixed or hidden", async ({
+  page,
+}) => {
+  await nr.deploy(flowOf(sm({ operation: "getSecretValue", output: "bogus" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await E.hasError(page, `#${P}-output`);
+  await page.selectOption(`#${P}-output`, "value");
+  await E.noError(page, `#${P}-output`);
+  await page.selectOption(`#${P}-output`, "response");
+  await E.noError(page, `#${P}-output`);
+  await E.closeDialog(page, { save: false });
+  // A hidden output never blocks: describeSecret does not use it.
+  await E.openNode(page, "sm1");
+  await page.selectOption(`#${P}-operation`, "describeSecret");
+  await E.noError(page, `#${P}-output`);
+  await E.closeDialog(page, { save: false });
+});
+
+test("validators on saved state: the node shows as invalid in the workspace", async ({ page }) => {
+  // [id, props, invalid property or null]
+  const cases = [
+    ["ok", { operation: "getSecretValue", output: "value", parseJson: true, timeout: "30" }, null],
+    ["timeoutBlank", { operation: "describeSecret", timeout: "" }, null],
+    ["timeoutZero", { operation: "describeSecret", timeout: 0 }, "timeout"],
+    ["timeoutText", { operation: "describeSecret", timeout: "abc" }, "timeout"],
+    ["timeoutBig", { operation: "describeSecret", timeout: "901" }, "timeout"],
+    ["outputResponse", { operation: "getSecretValue", output: "response" }, null],
+    ["outputBlank", { operation: "getSecretValue", output: "" }, null], // runtime reads blank as value
+    ["outputBad", { operation: "getSecretValue", output: "bogus" }, "output"],
+    ["outputBadHidden", { operation: "describeSecret", output: "bogus" }, null],
+    ["parseText", { operation: "getSecretValue", output: "value", parseJson: "true" }, "parseJson"],
+    ["parseTextResponse", { operation: "getSecretValue", output: "response", parseJson: "true" }, null],
+    ["parseTextHidden", { operation: "listSecrets", parseJson: "true" }, null],
+    ["badOperation", { operation: "bogus" }, "operation"],
+    ["noOperation", {}, "operation"],
+  ];
+  await nr.deploy(flowOf(...cases.map(([id, props]) => E.service("aws3-secrets-manager", id, props))));
+  await E.gotoEditor(page, nr);
+  for (const [id, , bad] of cases) {
+    expect(await E.nodeState(page, id), id).toMatchObject({
+      valid: bad === null,
+      errors: bad === null ? [] : [bad],
+      badge: bad !== null,
+    });
+  }
+  // A node without operation is invalid, and its label has no "undefined".
+  expect(await label(page, "noOperation")).toBe("secrets manager");
+  expect(await label(page, "ok")).toBe("secrets getSecretValue");
+});
+
+test("flow with missing optional properties opens without errors and shows the defaults", async ({ page }) => {
+  // No name, secretId, output, parseJson or timeout.
+  await nr.deploy(
+    flowOf(sm({ operation: "getSecretValue" }), E.service("aws3-secrets-manager", "sm2", { operation: "listSecrets" })),
+  );
+  await E.gotoEditor(page, nr);
+  for (const id of ["sm1", "sm2"]) {
+    expect(await E.nodeState(page, id), id).toMatchObject({ valid: true, errors: [], badge: false });
+  }
+  await E.openNode(page, "sm1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await expect(page.locator(`#${P}-operation`)).toHaveValue("getSecretValue");
+  await expect(page.locator(`#${P}-secretId`)).toHaveValue("");
+  await expect(page.locator(`#${P}-output`)).toHaveValue("value"); // the runtime reads a missing output as value
+  await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked();
+  await expect(page.locator(`#${P}-timeout`)).toHaveValue("");
+  await expect(page.locator(`#${P}-timeout`)).toHaveAttribute("placeholder", "30"); // the runtime default
+  await E.expectRows(page, P, { secretId: true, output: true, parseJson: true });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page, { save: false });
+  await E.openNode(page, "sm2");
+  await E.expectRows(page, P, { secretId: false, output: false, parseJson: false, timeout: true });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page, { save: false });
+});
+
+test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) => {
+  await nr.deploy([
+    E.TAB,
+    { ...E.CONFIG, name: "sandbox" },
+    sm({
+      name: "db password",
+      operation: "getSecretValue",
+      secretId: "prod/db",
+      output: "value",
+      parseJson: true,
+      timeout: "30",
+    }),
+  ]);
+  for (const theme of E.THEMES) {
+    await E.gotoEditor(page, nr, theme);
+    for (const vp of E.VIEWPORTS) {
+      await E.fitViewport(page, vp);
+      await E.openNode(page, "sm1");
+      await E.expectRows(page, P, { secretId: true, output: true, parseJson: true, timeout: true });
+      await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+      await E.assertNoOverflow(page);
+      await page.screenshot({ path: `${E.SHOTS}/aws3-secrets-manager-${theme}-${vp.name}.png` });
+      await E.closeDialog(page, { save: false });
+    }
+  }
+});

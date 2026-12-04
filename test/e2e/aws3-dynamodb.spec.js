@@ -1,0 +1,247 @@
+"use strict";
+/* global RED -- runs in the browser, inside page.evaluate */
+// aws3-dynamodb dialog: persist and reopen, per-operation rows, the checkbox string pitfall, validators in the open
+// dialog and on saved state, imported node without optional properties, both themes, wide and narrow.
+const { test, expect, useNodeRed } = require("./fixtures");
+const E = require("./editor");
+
+const nr = useNodeRed();
+
+const P = "node-input";
+const OPS = [
+  "get",
+  "put",
+  "update",
+  "delete",
+  "query",
+  "scan",
+  "batchGet",
+  "batchWrite",
+  "transactGet",
+  "transactWrite",
+];
+const WITH_TABLE = ["get", "put", "update", "delete", "query", "scan"];
+const PAGED = ["query", "scan"];
+const flowOf = (...nodes) => [E.TAB, { ...E.CONFIG }, ...nodes];
+const ddb = (props) => E.service("aws3-dynamodb", "ddb1", props);
+
+test("persist and reopen: every field survives, allPages is a real boolean", async ({ page }) => {
+  await nr.deploy(flowOf(ddb({ operation: "get" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await E.setField(page, `#${P}-name`, "orders reader");
+  await page.selectOption(`#${P}-operation`, "query");
+  await E.setField(page, `#${P}-table`, "orders");
+  await page.setChecked(`#${P}-allPages`, true);
+  await E.setField(page, `#${P}-maxPages`, 7);
+  await E.setField(page, `#${P}-timeout`, 45);
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+
+  const saved = await E.savedFlow(nr, "ddb1");
+  expect(saved).toMatchObject({ name: "orders reader", aws: "cfg1", operation: "query", table: "orders" });
+  expect(saved.allPages).toBe(true);
+  expect(Number(saved.maxPages)).toBe(7);
+  expect(Number(saved.timeout)).toBe(45);
+
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await expect(page.locator(`#${P}-name`)).toHaveValue("orders reader");
+  await expect(page.locator(`#${P}-operation`)).toHaveValue("query");
+  await expect(page.locator(`#${P}-table`)).toHaveValue("orders");
+  await expect(page.locator(`#${P}-allPages`)).toBeChecked();
+  await expect(page.locator(`#${P}-maxPages`)).toHaveValue("7");
+  await expect(page.locator(`#${P}-timeout`)).toHaveValue("45");
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+
+  // Turn allPages off: it must save as the boolean false (never the string "false") and reopen unchecked.
+  await page.setChecked(`#${P}-allPages`, false);
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  expect((await E.savedFlow(nr, "ddb1")).allPages).toBe(false);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(`#${P}-allPages`)).not.toBeChecked();
+  await E.expectRows(page, P, { allPages: true, maxPages: false });
+  await E.closeDialog(page, { save: false });
+});
+
+test('checkbox pitfall: a saved string "false" opens unchecked and saves as the boolean false', async ({ page }) => {
+  await nr.deploy(flowOf(ddb({ operation: "query", allPages: "false", maxPages: "5" })));
+  await E.gotoEditor(page, nr);
+  // The saved state is not valid: allPages must be a boolean.
+  expect(await E.nodeState(page, "ddb1")).toMatchObject({ valid: false, errors: ["allPages"], badge: true });
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(`#${P}-allPages`)).not.toBeChecked(); // Node-RED alone would check it
+  await E.expectRows(page, P, { allPages: true, maxPages: false });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page);
+  expect(await page.evaluate(() => RED.nodes.node("ddb1").allPages)).toBe(false);
+  expect(await E.nodeState(page, "ddb1")).toMatchObject({ valid: true, errors: [], badge: false });
+  await E.deployFromEditor(page, nr);
+  expect((await E.savedFlow(nr, "ddb1")).allPages).toBe(false);
+});
+
+test("per-operation rows: each operation shows only the fields it uses", async ({ page }) => {
+  await nr.deploy(flowOf(ddb({ operation: "get" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  for (const op of OPS) {
+    await page.selectOption(`#${P}-operation`, op);
+    const paged = PAGED.includes(op);
+    await E.expectRows(page, P, {
+      aws: true,
+      operation: true,
+      timeout: true,
+      name: true,
+      table: WITH_TABLE.includes(op),
+      allPages: paged,
+      maxPages: false, // allPages is off
+    });
+    if (paged) {
+      await page.setChecked(`#${P}-allPages`, true);
+      await E.expectRows(page, P, { allPages: true, maxPages: true });
+      await page.setChecked(`#${P}-allPages`, false);
+      await E.expectRows(page, P, { allPages: true, maxPages: false });
+    }
+  }
+  // allPages stays on while the operation changes: maxPages follows the operation, not the checkbox alone.
+  await page.selectOption(`#${P}-operation`, "scan");
+  await page.setChecked(`#${P}-allPages`, true);
+  await E.expectRows(page, P, { allPages: true, maxPages: true });
+  await page.selectOption(`#${P}-operation`, "batchGet");
+  await E.expectRows(page, P, { table: false, allPages: false, maxPages: false });
+  await page.selectOption(`#${P}-operation`, "query");
+  await E.expectRows(page, P, { table: true, allPages: true, maxPages: true });
+  await E.closeDialog(page, { save: false });
+});
+
+test("validators in the open dialog: timeout and maxPages", async ({ page }) => {
+  await nr.deploy(flowOf(ddb({ operation: "query", allPages: true, maxPages: "5" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  // A number input cannot hold text, so the text case is in the saved-state test.
+  const timeout = `#${P}-timeout`;
+  for (const [value, valid] of [
+    ["0", false],
+    ["-1", false],
+    ["901", false],
+    ["1.5", true], // parseNumber accepts a non-integer timeout
+    ["", true],
+    ["30", true],
+    ["900", true],
+  ]) {
+    await E.setField(page, timeout, value);
+    await (valid ? E.noError(page, timeout) : E.hasError(page, timeout));
+  }
+  const maxPages = `#${P}-maxPages`;
+  for (const [value, valid] of [
+    ["0", false],
+    ["1001", false],
+    ["1.5", false],
+    ["", true],
+    ["1", true],
+    ["1000", true],
+  ]) {
+    await E.setField(page, maxPages, value);
+    await (valid ? E.noError(page, maxPages) : E.hasError(page, maxPages));
+  }
+  // A hidden row never blocks: the same bad value is fine when allPages is off or the operation does not page.
+  await E.setField(page, maxPages, "0");
+  await E.hasError(page, maxPages);
+  await page.setChecked(`#${P}-allPages`, false);
+  await E.noError(page, maxPages);
+  await page.setChecked(`#${P}-allPages`, true);
+  await E.hasError(page, maxPages);
+  await page.selectOption(`#${P}-operation`, "batchWrite");
+  await E.noError(page, maxPages);
+  await E.closeDialog(page, { save: false });
+});
+
+test("validators on saved state: the node shows as invalid in the workspace", async ({ page }) => {
+  const n = (id, props) => E.service("aws3-dynamodb", id, props);
+  // [id, props, invalid property or null]
+  const cases = [
+    ["ok", { operation: "get", timeout: "30" }, null],
+    ["timeoutBlank", { operation: "get", timeout: "" }, null],
+    ["timeoutZero", { operation: "get", timeout: 0 }, "timeout"],
+    ["timeoutZeroStr", { operation: "get", timeout: "0" }, "timeout"],
+    ["timeoutText", { operation: "get", timeout: "abc" }, "timeout"],
+    ["timeoutNegative", { operation: "get", timeout: "-1" }, "timeout"],
+    ["timeoutBig", { operation: "get", timeout: "901" }, "timeout"],
+    ["pagesOk", { operation: "query", allPages: true, maxPages: "5" }, null],
+    ["pagesBlank", { operation: "scan", allPages: true, maxPages: "" }, null],
+    ["pagesZero", { operation: "query", allPages: true, maxPages: 0 }, "maxPages"],
+    ["pagesText", { operation: "scan", allPages: true, maxPages: "abc" }, "maxPages"],
+    ["pagesBig", { operation: "query", allPages: true, maxPages: "1001" }, "maxPages"],
+    ["pagesFraction", { operation: "query", allPages: true, maxPages: "1.5" }, "maxPages"],
+    ["pagesHiddenOff", { operation: "query", allPages: false, maxPages: "abc" }, null],
+    ["pagesHiddenOp", { operation: "get", allPages: true, maxPages: "abc" }, null],
+    ["allPagesText", { operation: "scan", allPages: "true" }, "allPages"],
+    ["allPagesHiddenOp", { operation: "batchGet", allPages: "true" }, null],
+    ["badOperation", { operation: "bogus" }, "operation"],
+    ["noOperation", {}, "operation"],
+  ];
+  await nr.deploy(flowOf(...cases.map(([id, props]) => n(id, props))));
+  await E.gotoEditor(page, nr);
+  for (const [id, , bad] of cases) {
+    expect(await E.nodeState(page, id), id).toMatchObject({
+      valid: bad === null,
+      errors: bad === null ? [] : [bad],
+      badge: bad !== null,
+    });
+  }
+  // A node without operation is invalid, and its label has no "undefined".
+  const label = (id) => page.evaluate((id) => RED.utils.getNodeLabel(RED.nodes.node(id)), id);
+  expect(await label("noOperation")).toBe("dynamodb");
+  expect(await label("ok")).toBe("dynamodb get");
+});
+
+test("flow with missing optional properties opens without errors and shows the defaults", async ({ page }) => {
+  // No name, table, allPages, maxPages or timeout.
+  await nr.deploy(flowOf(ddb({ operation: "get" }), E.service("aws3-dynamodb", "ddb2", { operation: "query" })));
+  await E.gotoEditor(page, nr);
+  for (const id of ["ddb1", "ddb2"]) {
+    expect(await E.nodeState(page, id), id).toMatchObject({ valid: true, errors: [], badge: false });
+  }
+  await E.openNode(page, "ddb1");
+  await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
+  await expect(page.locator(`#${P}-operation`)).toHaveValue("get");
+  await expect(page.locator(`#${P}-name`)).toHaveValue("");
+  await expect(page.locator(`#${P}-table`)).toHaveValue("");
+  await expect(page.locator(`#${P}-timeout`)).toHaveValue("");
+  await expect(page.locator(`#${P}-timeout`)).toHaveAttribute("placeholder", "30"); // the runtime default
+  await E.expectRows(page, P, { table: true, allPages: false, maxPages: false });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page, { save: false });
+  await E.openNode(page, "ddb2");
+  await expect(page.locator(`#${P}-operation`)).toHaveValue("query");
+  await expect(page.locator(`#${P}-allPages`)).not.toBeChecked();
+  await expect(page.locator(`#${P}-maxPages`)).toHaveAttribute("placeholder", "10"); // the runtime default
+  await E.expectRows(page, P, { table: true, allPages: true, maxPages: false });
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+  await E.closeDialog(page, { save: false });
+});
+
+test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) => {
+  await nr.deploy([
+    E.TAB,
+    { ...E.CONFIG, name: "sandbox" },
+    ddb({ name: "orders reader", operation: "query", table: "orders", allPages: true, maxPages: "5", timeout: "30" }),
+  ]);
+  for (const theme of E.THEMES) {
+    await E.gotoEditor(page, nr, theme);
+    for (const vp of E.VIEWPORTS) {
+      await E.fitViewport(page, vp);
+      await E.openNode(page, "ddb1");
+      await E.expectRows(page, P, { table: true, allPages: true, maxPages: true, timeout: true });
+      await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+      await E.assertNoOverflow(page);
+      await page.screenshot({ path: `${E.SHOTS}/aws3-dynamodb-${theme}-${vp.name}.png` });
+      await E.closeDialog(page, { save: false });
+    }
+  }
+});

@@ -67,7 +67,7 @@
     outputLabels: "response",
     icon: "db.svg",
     label: function () {
-      return this.name || "dynamodb " + this.operation;
+      return this.name || (this.operation ? "dynamodb " + this.operation : "dynamodb");
     },
     oneditprepare: function () {
       // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only the
@@ -113,8 +113,10 @@
   </div>
   <div class="form-row aws3-dynamodb-allpages">
     <label for="node-input-allPages"><i class="fa fa-files-o"></i> All pages</label>
-    <input type="checkbox" id="node-input-allPages" style="display: inline-block; width: auto; vertical-align: top" />
-    <span>Read every page. Refer to the help for memory use.</span>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
+      <span>Read every page. Refer to the help for memory use.</span>
+    </span>
   </div>
   <div class="form-row aws3-dynamodb-maxpages">
     <label for="node-input-maxPages"><i class="fa fa-list-ol"></i> Max pages</label>

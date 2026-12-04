@@ -28,6 +28,9 @@
       credMode: {
         value: "chain",
         validate: function (v) {
+          // In the open dialog, the select holds only chain or keys. It reads null for a saved value that is not
+          // valid, and the dialog must show the error.
+          if ($("#node-config-input-credMode").length) return v === "chain" || v === "keys";
           return v === undefined || v === null || v === "" || v === "chain" || v === "keys";
         },
       },
