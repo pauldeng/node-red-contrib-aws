@@ -9,6 +9,8 @@ import { createRequire } from "node:module";
 
 const { selectMode, startLocalStack } = createRequire(import.meta.url)("../test/helpers/aws-target.js");
 const run = promisify(execFile);
+const globs = process.argv.slice(2).filter((a) => !a.startsWith("--")); // tier to run
+if (!globs.length) globs.push("test/runtime/*.test.js");
 
 if (process.argv.includes("--real") && process.env.AWS_TEST_REAL !== "1") {
   console.error("test:real needs AWS_TEST_REAL=1, AWS credentials and AWS_REGION");
@@ -56,7 +58,7 @@ try {
     env.AWS_ENDPOINT_URL = ls.endpoint;
   }
   if (!abort.signal.aborted) {
-    child = spawn(process.execPath, ["--test", "--test-concurrency=1", "test/runtime/*.test.js"], {
+    child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...globs], {
       stdio: "inherit",
       env,
     });

@@ -13,9 +13,6 @@
   },
   "node-red": {
     "version": ">=5.0.0",
-    "dependencies": [
-      "@pauldeng/node-red-aws-core"
-    ],
     "nodes": {
       "aws3-secrets-manager": "nodes/aws3-secrets-manager.js"
     }

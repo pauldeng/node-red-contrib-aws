@@ -3,10 +3,12 @@
 // Register comms waiters BEFORE deploy/inject; they do not replay prior debug messages.
 // In this monorepo Node-RED loads the workspace packages through the node_modules symlinks
 // (registry scans node_modules above its own install), so no nodesDir is set.
+// Clean-dir mode: `redJs` (red.js of a Node-RED installed outside the repo) and `userDir` (a directory that the caller
+// owns, with the packages installed in it). The registry then sees only what the userDir holds. stop() keeps that userDir.
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
-const { mkdir, mkdtemp, rm, symlink, writeFile } = require("node:fs/promises");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -26,8 +28,15 @@ function isolatedEnv(extra = {}) {
   return { ...env, AWS_EC2_METADATA_DISABLED: "true", ...files };
 }
 
-async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log = false, userModules = [] } = {}) {
-  const userDir = await mkdtemp(path.join(os.tmpdir(), "nr-test-"));
+async function startNodeRed({
+  settings = {},
+  env = {},
+  timeoutMs = 30_000,
+  log = false,
+  redJs = require.resolve("node-red/red.js"),
+  userDir: givenUserDir,
+} = {}) {
+  const userDir = givenUserDir ?? (await mkdtemp(path.join(os.tmpdir(), "nr-test-")));
   const lines = [];
   const lineWaiters = new Set();
   const commsWaiters = new Set();
@@ -48,7 +57,7 @@ async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log =
           await killed;
         }
       }
-      await rm(userDir, { recursive: true, force: true });
+      if (!givenUserDir) await rm(userDir, { recursive: true, force: true });
     })());
 
   const wait = async (set, match, ms, description) => {
@@ -74,20 +83,6 @@ async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log =
   };
 
   try {
-    // Node-RED hides the HTML of a module that another module lists in "node-red".dependencies, unless the userDir
-    // package.json lists it too (as for a user who installs it). userModules (package directories) makes the editor
-    // see those modules, for example aws3-config.
-    const dirs = userModules.map((dir) => path.resolve(dir));
-    const names = dirs.map((dir) => require(path.join(dir, "package.json")).name);
-    for (const [i, dir] of dirs.entries()) {
-      const link = path.join(userDir, "node_modules", names[i]);
-      await mkdir(path.dirname(link), { recursive: true });
-      await symlink(dir, link, "dir");
-    }
-    if (names.length) {
-      const dependencies = Object.fromEntries(names.map((n) => [n, "*"]));
-      await writeFile(path.join(userDir, "package.json"), JSON.stringify({ name: "nr-test", dependencies }));
-    }
     const settingsFile = path.join(userDir, "settings.js");
     await writeFile(
       settingsFile,
@@ -103,7 +98,7 @@ async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log =
         ...settings,
       })};\n`,
     );
-    child = spawn(process.execPath, [require.resolve("node-red/red.js"), "-u", userDir, "-s", settingsFile], {
+    child = spawn(process.execPath, [redJs, "-u", userDir, "-s", settingsFile], {
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...isolatedEnv(env), NODE_ENV: "test", ...env },
     });

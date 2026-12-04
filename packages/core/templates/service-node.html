@@ -1,0 +1,116 @@
+<!-- Copy to nodes/aws3-<service>.html. Replace "aws3-example", the operations, and the fields. -->
+<script type="text/javascript">
+  RED.nodes.registerType("aws3-example", {
+    category: "AWS",
+    color: "#C7D7F0",
+    defaults: {
+      name: { value: "" },
+      aws: { type: "aws3-config", required: true }, // core reads aws, operation, and timeout
+      operation: {
+        value: "describe",
+        validate: function (v) {
+          return ["describe", "remove"].indexOf(v) !== -1; // the keys of spec.operations
+        },
+      },
+      resourceId: { value: "" }, // an operation "fields" entry: { resourceId: "ResourceId" }
+      verbose: {
+        value: false,
+        validate: function (v) {
+          // Use the open dialog when it exists, because its controls can differ from "this". Otherwise use the saved state.
+          var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+          return op !== "describe" || v === undefined || typeof v === "boolean";
+        },
+      },
+      timeout: {
+        value: 30,
+        validate: function (v) {
+          if (v === undefined || v === null || v === "") return true;
+          if (typeof v !== "number" && typeof v !== "string") return false; // the same rule as parseNumber: 1 to 900
+          var n = Number(String(v).trim());
+          return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+        },
+      },
+    },
+    paletteLabel: "example",
+    inputs: 1,
+    outputs: 1,
+    icon: "white-globe.svg",
+    label: function () {
+      return this.name || (this.operation ? "example " + this.operation : "example");
+    },
+    oneditprepare: function () {
+      // Node-RED checks a checkbox for any saved value that is not empty, also the string "false". Only true is on.
+      $("#node-input-verbose").prop("checked", this.verbose === true);
+      function update() {
+        var op = $("#node-input-operation").val();
+        $(".aws3-example-resource").toggle(["describe", "remove"].indexOf(op) !== -1);
+        $(".aws3-example-verbose").toggle(op === "describe");
+      }
+      $("#node-input-operation").on("change", update);
+      update();
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="aws3-example">
+  <div class="form-row">
+    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+    <input type="text" id="node-input-aws" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <select id="node-input-operation">
+      <option value="describe">describe</option>
+      <option value="remove">remove</option>
+    </select>
+  </div>
+  <div class="form-row aws3-example-resource">
+    <label for="node-input-resourceId"><i class="fa fa-tag"></i> Resource</label>
+    <input type="text" id="node-input-resourceId" placeholder="resource ID" />
+  </div>
+  <div class="form-row aws3-example-verbose">
+    <label for="node-input-verbose"><i class="fa fa-list"></i> Verbose</label>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-verbose" style="width: auto; margin: 3px 0 0" />
+      <span>Return all details.</span>
+    </span>
+  </div>
+  <div class="form-row">
+    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+    seconds (1–900)
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
+  </div>
+</script>
+
+<script type="text/markdown" data-help-name="aws3-example">
+  Runs one Example operation for each message.
+
+  ### Inputs
+
+  : payload (object) : Input of the operation, with the keys of the AWS API. If `msg.payload` is not present or is `null`, the node uses `{}`.
+
+  ### Outputs
+
+  : payload (object) : Response of the operation without `$metadata`.
+
+  ### Details
+
+  Operations:
+
+  : describe : One line about the operation. Input: `ResourceId`. Refer to [Describe](https://docs.aws.amazon.com/).
+  : remove : One line about the operation. Input: `ResourceId`. Refer to [Remove](https://docs.aws.amazon.com/).
+
+  ### Errors
+
+  : NO_CONFIG : The node has no AWS configuration node.
+  : INVALID_CONFIG : The configuration of the node is not valid.
+  : INVALID_INPUT : `msg.payload` is not a plain object.
+  : TIMEOUT : The operation was not complete before the time limit.
+  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
+  : AWS_ERROR : Any other failure without a code.
+  : AWS error name : AWS rejected the request. The code is in `msg.error.code`.
+</script>

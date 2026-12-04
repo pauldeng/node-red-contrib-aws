@@ -15,6 +15,13 @@ if (!dirs.length) {
   process.exit(1);
 }
 let failed = 0;
+// A "node-red".dependencies entry hides the listed module's editor part when npm installs it as a peer (docs/SERVICE_PACKAGE.md).
+for (const dir of dirs) {
+  if (JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))["node-red"]?.dependencies) {
+    console.error(`FAIL ${dir.slice(root.length + 1)}: remove "node-red".dependencies`);
+    failed++;
+  }
+}
 for (const dir of dirs) {
   for (const script of ["check-package.mjs", "check-editor-contract.mjs"]) {
     console.log(`\n== ${script} ${dir.slice(root.length + 1)}`);

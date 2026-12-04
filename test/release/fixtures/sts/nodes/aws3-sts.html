@@ -1,0 +1,82 @@
+<script type="text/javascript">
+  RED.nodes.registerType("aws3-sts", {
+    category: "AWS",
+    color: "#C7D7F0",
+    defaults: {
+      name: { value: "" },
+      aws: { type: "aws3-config", required: true },
+      operation: {
+        value: "getCallerIdentity",
+        validate: function (v) {
+          return ["getCallerIdentity"].indexOf(v) !== -1;
+        },
+      },
+      timeout: {
+        value: 30,
+        validate: function (v) {
+          if (v === undefined || v === null || v === "") return true;
+          if (typeof v !== "number" && typeof v !== "string") return false;
+          var n = Number(String(v).trim());
+          return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+        },
+      },
+    },
+    paletteLabel: "sts",
+    inputs: 1,
+    outputs: 1,
+    icon: "white-globe.svg",
+    label: function () {
+      return this.name || (this.operation ? "sts " + this.operation : "sts");
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="aws3-sts">
+  <div class="form-row">
+    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+    <input type="text" id="node-input-aws" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <select id="node-input-operation">
+      <option value="getCallerIdentity">getCallerIdentity</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+    seconds (1–900)
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
+  </div>
+</script>
+
+<script type="text/markdown" data-help-name="aws3-sts">
+  Runs one STS operation for each message.
+
+  ### Inputs
+
+  : payload (object) : Input of the operation, with the keys of the AWS API. If `msg.payload` is not present or is `null`, the node uses `{}`.
+
+  ### Outputs
+
+  : payload (object) : Response of the operation without `$metadata`.
+
+  ### Details
+
+  Operations:
+
+  : getCallerIdentity : Returns the account, user ID, and ARN of the caller. Input: none. Refer to [GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html).
+
+  ### Errors
+
+  : NO_CONFIG : The node has no AWS configuration node.
+  : INVALID_CONFIG : The configuration of the node is not valid.
+  : INVALID_INPUT : `msg.payload` is not a plain object.
+  : TIMEOUT : The operation was not complete before the time limit.
+  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
+  : AWS_ERROR : Any other failure without a code.
+  : AWS error name : AWS rejected the request. The code is in `msg.error.code`.
+</script>

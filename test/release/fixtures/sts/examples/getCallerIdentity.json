@@ -1,0 +1,44 @@
+[
+  { "id": "sts-tab", "type": "tab", "label": "STS getCallerIdentity" },
+  { "id": "sts-cfg", "type": "aws3-config", "name": "AWS", "region": "us-east-1" },
+  {
+    "id": "sts-inject",
+    "type": "inject",
+    "z": "sts-tab",
+    "name": "",
+    "props": [{ "p": "payload", "v": "{}", "vt": "json" }],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 130,
+    "y": 80,
+    "wires": [["sts-node"]]
+  },
+  {
+    "id": "sts-node",
+    "type": "aws3-sts",
+    "z": "sts-tab",
+    "name": "",
+    "aws": "sts-cfg",
+    "operation": "getCallerIdentity",
+    "timeout": 30,
+    "x": 330,
+    "y": 80,
+    "wires": [["sts-debug"]]
+  },
+  {
+    "id": "sts-debug",
+    "type": "debug",
+    "z": "sts-tab",
+    "name": "",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 530,
+    "y": 80,
+    "wires": []
+  }
+]
