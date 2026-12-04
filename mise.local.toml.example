@@ -1,0 +1,6 @@
+# This file is a template. Copy it to mise.local.toml. Git ignores mise.local.toml.
+#   cp mise.local.toml.example mise.local.toml && chmod 600 mise.local.toml
+# Each `mise exec` command loads this file. It sets the LocalStack target for `npm test`.
+# Enter your LocalStack auth token below.
+[env]
+LOCALSTACK_AUTH_TOKEN = "your-localstack-auth-token"

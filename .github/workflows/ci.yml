@@ -2,21 +2,76 @@ name: CI
 on:
   pull_request:
   push: { branches: [main] }
+  workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+# One group for each event, so a push to main never cancels a manual real-AWS run (and the reverse). Only a pull request cancels.
+concurrency:
+  group: "ci-${{ github.event_name }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   fast:
-    name: unit, contracts, runtime (Node ${{ matrix.node }})
+    name: lint, unit, contracts (Node ${{ matrix.node }})
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, max-parallel: 1, matrix: { node: ["24", "26"] } } # 24 = engines floor; runtime tier uses Docker
+    strategy: { fail-fast: false, matrix: { node: ["24", "26"] } } # 24 = engines floor
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with: { node-version: "${{ matrix.node }}", cache: npm }
       - run: npm ci
       - run: npm run lint && npm run format:check
-      - run: node test/helpers/moto.js pull
-      - run: npm test
-        timeout-minutes: 6
+      - run: npm run check && npm run test:unit
       - run: npm audit --omit=dev
+  # Needs the LocalStack secret. A fork pull request has no secrets, so the job does not run for it (shown as skipped).
+  # In every other case the job always runs the runtime tier: a missing secret fails the job, it never skips the tests.
+  runtime:
+    name: runtime tests against LocalStack (Node ${{ matrix.node }})
+    needs: fast
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { node: ["24", "26"] } } # Docker: one run at a time
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: "${{ matrix.node }}", cache: npm }
+      - run: npm ci
+      - run: npm run test:pull
+      - run: npm run test:runtime
+        timeout-minutes: 6
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
+  # Manual run against a sandbox AWS account through an OIDC role. Never part of the pull request gate.
+  real-aws:
+    name: runtime tests against real AWS
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { id-token: write, contents: read }
+    env:
+      AWS_TEST_REAL: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: "24", cache: npm }
+      - run: npm ci
+      # Every resource of this run is named nrtest-<id>-*. The id is 8 hex characters from the run id and the attempt.
+      - name: Set the test run id
+        run: echo "AWS_TEST_RUN_ID=$(printf '%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-8)" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v6
+        id: creds
+        with:
+          role-to-assume: ${{ vars.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_TEST_REGION }}
+      - run: npm run test:runtime
+        timeout-minutes: 12
+      # Both cleanup steps run after a failed, timed out or canceled test step. They need working credentials.
+      - name: Delete the resources of this run
+        if: always() && steps.creds.outcome == 'success'
+        run: node test/helpers/aws-target.js sweep --run-id "$AWS_TEST_RUN_ID"
+        timeout-minutes: 5
+      - name: Delete older leftover resources
+        if: always() && steps.creds.outcome == 'success'
+        run: node test/helpers/aws-target.js sweep
+        timeout-minutes: 5

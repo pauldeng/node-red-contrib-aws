@@ -1,19 +1,14 @@
 "use strict";
-// T2 smoke: the harness deploys a core-only flow and moto starts, answers, and is removed (LIFO teardown).
+// T2 smoke: the harness deploys a core-only flow and delivers a message. Needs no AWS.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { startNodeRed } = require("../helpers/node-red");
-const { startMoto } = require("../helpers/moto");
 
-const stack = new AsyncDisposableStack();
-let nr, moto;
+let nr;
 before(async () => {
-  moto = await startMoto();
-  stack.defer(moto.stop);
   nr = await startNodeRed();
-  stack.defer(nr.stop);
 });
-after(() => stack.disposeAsync());
+after(() => nr?.stop());
 
 test("inject → debug flow deploys and delivers", async () => {
   await nr.deploy([
@@ -24,9 +19,4 @@ test("inject → debug flow deploys and delivers", async () => {
   const seen = nr.waitForDebug((d) => d.id === "dbg1");
   await nr.inject("inj1");
   assert.equal((await seen).msg, "hello");
-});
-
-test("moto answers its health endpoint", async () => {
-  const res = await fetch(`${moto.endpoint}/moto-api/`);
-  assert.equal(res.status, 200);
 });

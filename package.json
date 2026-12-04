@@ -14,7 +14,9 @@
     "check": "node scripts/check-workspaces.mjs && node scripts/check-async-style.mjs packages scripts test",
     "test": "npm run check && npm run test:unit && npm run test:runtime",
     "test:unit": "node --test \"test/unit/*.test.js\"",
-    "test:runtime": "node --test --test-concurrency=1 \"test/runtime/*.test.js\"",
+    "test:runtime": "node scripts/test-runtime.mjs",
+    "test:pull": "node test/helpers/aws-target.js pull",
+    "test:real": "node scripts/test-runtime.mjs --real",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

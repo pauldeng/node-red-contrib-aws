@@ -7,7 +7,8 @@ Type names (`aws3-*`), persisted fields, message shapes, error codes, and the co
 ## Commands
 
 - `npm run check` — package sanity + editor contract per workspace, async-style gate
-- `npm test` — checks, unit, and real-runtime tests (Docker: moto) once
+- `npm test` — run the checks, the unit tests, and the runtime tests against LocalStack in Docker. Set `LOCALSTACK_AUTH_TOKEN` first. Refer to `mise.local.toml.example`.
+- `MISE_ENV=aws-real mise exec -- npm run test:runtime` — run the runtime tests against real AWS. Refer to `mise.aws-real.local.toml.example`.
 - `npm run test:unit` / `npm run test:runtime` — focused tiers
 - `npm run test:e2e` — editor behavior; inspect screenshots for visual claims
 - `npm run lint && npm run format:check`

@@ -1,21 +1,21 @@
 "use strict";
-// Every packages/*/examples/*.json deploys into real Node-RED against moto and produces its documented output.
+// Every packages/*/examples/*.json deploys into real Node-RED against the AWS test target and produces its documented output.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { readdirSync, existsSync } = require("node:fs");
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
-const { DynamoDBClient, CreateTableCommand } = require("@aws-sdk/client-dynamodb");
 const { startNodeRed } = require("../helpers/node-red");
-const { startMoto } = require("../helpers/moto");
+const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const packages = path.join(__dirname, "..", "..", "packages");
 const stack = new AsyncDisposableStack();
-let nr, moto;
+let t, nr;
 before(async () => {
-  moto = await startMoto();
-  stack.defer(moto.stop);
-  nr = await startNodeRed({ env: { AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test" } });
+  t = await startTarget();
+  stack.defer(t.stop);
+  if (t.mode === "none") return;
+  nr = await startNodeRed({ env: t.childEnv });
   stack.defer(nr.stop);
 });
 after(() => stack.disposeAsync());
@@ -28,14 +28,18 @@ for (const pkg of readdirSync(packages)) {
 }
 
 // What each example needs and what its output Debug node must show, keyed by the path relative to packages/.
-// `tableName` (optional): the harness creates this DynamoDB table first.
+// `tableName` (optional): the harness creates a DynamoDB table with this name (made unique per run) first.
+// `secretName` (optional): the example creates a secret with this name; the harness makes it unique per run and cleans up.
+// `consistent` (optional): the example's read becomes a strongly consistent read (real AWS is eventually consistent).
 // `check(payload)`: asserts `msg.payload`, which is what the output Debug node shows.
 const expected = {
   "dynamodb/examples/01-put-and-get.json": {
     tableName: "example",
+    consistent: ['{"Key":{"id":"42"}}', '{"Key":{"id":"42"},"ConsistentRead":true}'],
     check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
   },
   "secrets-manager/examples/01-create-and-get-secret.json": {
+    secretName: "example/credentials",
     check: (payload) => assert.deepEqual(payload, { user: "example", password: "not-a-real-password" }),
   },
 };
@@ -47,30 +51,34 @@ test("the discovered examples are exactly the expected ones (a deleted or an unl
 });
 
 for (const file of examples) {
-  test(rel(file), async () => {
+  test(rel(file), { skip: skipReason() }, async () => {
     const want = expected[rel(file)];
     assert.ok(want, "add the documented output of this example to `expected`");
     const flows = JSON.parse(await readFile(file, "utf8"));
-    for (const n of flows) if (n.type === "aws3-config") n.endpoint = moto.endpoint;
-
+    for (const n of flows) {
+      if (n.type === "aws3-config") Object.assign(n, { endpoint: t.endpoint ?? "", region: t.region });
+    }
     if (want.tableName) {
-      const admin = new DynamoDBClient({
-        region: "us-east-1",
-        endpoint: moto.endpoint,
-        credentials: { accessKeyId: "test", secretAccessKey: "test" },
+      const table = await t.createTable({
+        TableName: t.name(want.tableName),
+        KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+        AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
       });
-      try {
-        await admin.send(
-          new CreateTableCommand({
-            TableName: want.tableName,
-            KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
-            AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
-            BillingMode: "PAY_PER_REQUEST",
-          }),
-        );
-      } finally {
-        admin.destroy();
-      }
+      const nodes = flows.filter((n) => n.table === want.tableName);
+      assert.ok(nodes.length > 0, `no node uses table ${want.tableName}`);
+      for (const n of nodes) n.table = table;
+    }
+    if (want.secretName) {
+      const secret = t.name(want.secretName);
+      t.track("secret", secret); // created by the example flow
+      const nodes = flows.filter((n) => typeof n.payload === "string" && n.payload.includes(want.secretName));
+      assert.ok(nodes.length > 0, `no payload contains ${want.secretName}`);
+      for (const n of nodes) n.payload = n.payload.replaceAll(want.secretName, secret);
+    }
+    if (want.consistent) {
+      const rules = flows.flatMap((n) => n.rules ?? []).filter((r) => r.to?.includes(want.consistent[0]));
+      assert.ok(rules.length > 0, `no rule contains ${want.consistent[0]}`);
+      for (const r of rules) r.to = r.to.replace(...want.consistent);
     }
 
     await nr.deploy(flows);

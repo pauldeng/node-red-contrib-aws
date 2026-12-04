@@ -10,15 +10,20 @@ const { mkdtemp, rm, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
-// Tests never use host AWS credentials or wait on the EC2 metadata service.
-function isolatedEnv() {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_")));
-  return {
-    ...env,
-    AWS_EC2_METADATA_DISABLED: "true",
-    AWS_CONFIG_FILE: "/nonexistent/aws-config",
-    AWS_SHARED_CREDENTIALS_FILE: "/nonexistent/aws-credentials",
-  };
+// Tests never use host AWS credentials, never get the LocalStack token, and never wait on the EC2 metadata service. The caller adds its own AWS_* on top
+// (aws-target `childEnv`). An opted-in AWS_PROFILE needs the host's profile files, so those keep their normal paths.
+function isolatedEnv(extra = {}) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_") && k !== "LOCALSTACK_AUTH_TOKEN"),
+  );
+  const files = extra.AWS_PROFILE
+    ? Object.fromEntries(
+        ["AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"]
+          .filter((k) => process.env[k])
+          .map((k) => [k, process.env[k]]),
+      )
+    : { AWS_CONFIG_FILE: "/nonexistent/aws-config", AWS_SHARED_CREDENTIALS_FILE: "/nonexistent/aws-credentials" };
+  return { ...env, AWS_EC2_METADATA_DISABLED: "true", ...files };
 }
 
 async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log = false } = {}) {
@@ -86,7 +91,7 @@ async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log =
     );
     child = spawn(process.execPath, [require.resolve("node-red/red.js"), "-u", userDir, "-s", settingsFile], {
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...isolatedEnv(), NODE_ENV: "test", ...env },
+      env: { ...isolatedEnv(env), NODE_ENV: "test", ...env },
     });
     child.on("error", (err) => {
       for (const w of lineWaiters) w.reject(err);
@@ -169,4 +174,4 @@ async function startNodeRed({ settings = {}, env = {}, timeoutMs = 30_000, log =
     throw err;
   }
 }
-module.exports = { startNodeRed };
+module.exports = { startNodeRed, isolatedEnv };

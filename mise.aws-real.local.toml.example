@@ -1,0 +1,14 @@
+# This file is a template. Copy it to mise.aws-real.local.toml. Git ignores mise.aws-real.local.toml.
+#   cp mise.aws-real.local.toml.example mise.aws-real.local.toml && chmod 600 mise.aws-real.local.toml
+# Use the credentials of an IAM user that has only the node-red-aws-test policy.
+# Mise loads this file only when you set MISE_ENV=aws-real.
+# To run the tests, use this command:
+#   MISE_ENV=aws-real mise exec -- npm run test:runtime
+# To delete the old test resources, use this command:
+#   MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep
+# Enter your own values below.
+[env]
+AWS_TEST_REAL = "1"
+AWS_REGION = "ap-southeast-4"
+AWS_ACCESS_KEY_ID = "your-access-key-id"
+AWS_SECRET_ACCESS_KEY = "your-secret-access-key"
