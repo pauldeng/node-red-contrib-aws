@@ -1,0 +1,173 @@
+"use strict";
+// Pure logic: parseNumber, aws3-config validation, and service-node startup latching with a fake RED.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { registerService, AwsNodeError, parseNumber } = require("@pdeng/node-red-aws-core");
+const { resolveSettings } = require("../../packages/core/lib/validate");
+
+const opts = { name: "timeout", min: 1, max: 900, def: 30 };
+const invalidConfig = (fn) => assert.throws(fn, { code: "INVALID_CONFIG", name: "AwsNodeError" });
+
+test("public API", () => {
+  assert.equal(typeof registerService, "function");
+  const err = new AwsNodeError("X", "m", { cause: "c" });
+  assert.ok(err instanceof Error);
+  assert.deepEqual([err.code, err.message, err.cause], ["X", "m", "c"]);
+});
+
+test("parseNumber: default, accepted, rejected", () => {
+  for (const v of [undefined, null, ""]) assert.equal(parseNumber(v, opts), 30);
+  assert.equal(parseNumber("30", opts), 30);
+  assert.equal(parseNumber(" 45 ", opts), 45);
+  assert.equal(parseNumber(1, opts), 1);
+  assert.equal(parseNumber(900, opts), 900);
+  assert.equal(parseNumber(1.5, opts), 1.5);
+  for (const v of [0, "0", -1, 901, "901", " ", "abc", "1e", NaN, Infinity, true, false, [], {}, [5]]) {
+    invalidConfig(() => parseNumber(v, opts));
+  }
+  invalidConfig(() => parseNumber(1.5, { ...opts, integer: true }));
+  assert.equal(parseNumber("7", { ...opts, integer: true }), 7);
+  assert.equal(parseNumber(undefined, { name: "n", min: 1, max: 2 }), undefined);
+});
+
+test("resolveSettings: valid configs", () => {
+  assert.deepEqual(resolveSettings({ region: " eu-west-1 " }), { region: "eu-west-1" });
+  assert.deepEqual(resolveSettings({ region: "r", credMode: "chain", endpoint: "  " }), { region: "r" });
+  assert.equal(resolveSettings({ region: "r", endpoint: "http://localhost:4566" }).endpoint, "http://localhost:4566/");
+  assert.equal(resolveSettings({ region: "r", endpoint: "https://x.example" }).endpoint, "https://x.example/");
+  assert.deepEqual(resolveSettings({ region: "r", credMode: "keys" }, { accessKeyId: " a ", secretAccessKey: " s " }), {
+    region: "r",
+    credentials: { accessKeyId: "a", secretAccessKey: "s" },
+  });
+  const withToken = resolveSettings(
+    { region: "r", credMode: "keys" },
+    { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" },
+  );
+  assert.equal(withToken.credentials.sessionToken, "t");
+  const blankToken = resolveSettings(
+    { region: "r", credMode: "keys" },
+    { accessKeyId: "a", secretAccessKey: "s", sessionToken: " " },
+  );
+  assert.ok(!("sessionToken" in blankToken.credentials));
+});
+
+test("resolveSettings: invalid configs, static messages", () => {
+  const keys = { accessKeyId: "AKIA-SECRET-ID", secretAccessKey: "" };
+  const cases = [
+    [{}, undefined],
+    [{ region: "" }, undefined],
+    [{ region: "  " }, undefined],
+    [{ region: 5 }, undefined],
+    [{ region: "r", credMode: "bogus" }, undefined],
+    [{ region: "r", credMode: "KEYS" }, undefined],
+    [{ region: "r", endpoint: "not a url" }, undefined],
+    [{ region: "r", endpoint: "ftp://host" }, undefined],
+    [{ region: "r", endpoint: 5 }, undefined],
+    [{ region: "r", endpoint: "http://alice:hunter2@host.invalid" }, undefined],
+    [{ region: "r", endpoint: "http://alice@host.invalid" }, undefined],
+    [{ region: "r", credMode: "keys" }, undefined],
+    [{ region: "r", credMode: "keys" }, { accessKeyId: "a" }],
+    [{ region: "r", credMode: "keys" }, keys],
+  ];
+  for (const [props, creds] of cases) {
+    assert.throws(
+      () => resolveSettings(props, creds),
+      (err) => {
+        assert.equal(err.code, "INVALID_CONFIG");
+        for (const secret of ["alice", "hunter2", "host.invalid", "AKIA-SECRET-ID", "not a url"]) {
+          assert.ok(!err.message.includes(secret), err.message);
+        }
+        return true;
+      },
+    );
+  }
+});
+
+// Fake RED: records handlers and status calls of every constructed node.
+function setup(spec, configs = {}) {
+  let Ctor;
+  const RED = {
+    nodes: {
+      createNode(node) {
+        node.handlers = {};
+        node.statuses = [];
+        node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.status = (s) => node.statuses.push(s);
+      },
+      getNode: (id) => configs[id],
+      registerType: (_t, ctor) => (Ctor = ctor),
+    },
+  };
+  registerService(RED, spec);
+  return (config) => new Ctor(config);
+}
+const okConfig = { client: () => ({ send: async () => ({ $metadata: {}, Item: 1 }) }) };
+class Cmd {}
+const spec = {
+  type: "aws3-test",
+  operations: {
+    ok: { command: Cmd },
+    bad: {
+      command: Cmd,
+      validate: () => {
+        throw new AwsNodeError("INVALID_CONFIG", "bad option");
+      },
+    },
+    boom: {
+      command: Cmd,
+      validate: () => {
+        throw new Error("secret detail");
+      },
+    },
+  },
+};
+const send = async (node, msg = {}) => {
+  const sent = [];
+  const done = Promise.withResolvers();
+  await node.handlers.input(
+    msg,
+    (m) => sent.push(m),
+    (err) => done.resolve(err),
+  );
+  return { sent, err: await done.promise };
+};
+
+test("startup: each failure is latched, shown at once, and fails every message", async () => {
+  const make = setup(spec, {
+    good: okConfig,
+    broken: { ...okConfig, configError: new AwsNodeError("INVALID_CONFIG", "AWS config: region is required") },
+  });
+  const cases = [
+    [{ aws: "", operation: "ok" }, "NO_CONFIG"],
+    [{ aws: "ghost", operation: "ok" }, "NO_CONFIG"],
+    [{ aws: "broken", operation: "ok" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "nope" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "toString" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", timeout: "0" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", timeout: 901 }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "bad" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "boom" }, "INVALID_CONFIG"],
+  ];
+  for (const [config, code] of cases) {
+    const node = make(config);
+    assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: code }], JSON.stringify(config));
+    for (let i = 0; i < 2; i++) {
+      const { sent, err } = await send(node);
+      assert.equal(sent.length, 0);
+      assert.equal(err.code, code);
+      assert.ok(err instanceof AwsNodeError);
+      assert.ok(!err.message.includes("secret detail"));
+    }
+  }
+});
+
+test("startup: valid configs show no status; timeout accepts undefined, '', '30'", async () => {
+  const make = setup(spec, { good: okConfig });
+  for (const timeout of [undefined, null, "", "30", 30, " 900 "]) {
+    const node = make({ aws: "good", operation: "ok", timeout });
+    assert.deepEqual(node.statuses, []);
+    const { sent, err } = await send(node, { payload: {} });
+    assert.equal(err, undefined);
+    assert.deepEqual(sent[0].payload, { Item: 1 });
+  }
+});

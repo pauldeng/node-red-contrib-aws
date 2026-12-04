@@ -1,0 +1,106 @@
+<script type="text/javascript">
+  RED.nodes.registerType("aws3-dynamodb", {
+    category: "AWS",
+    color: "#C7D7F0",
+    defaults: {
+      name: { value: "" },
+      aws: { type: "aws3-config", required: true },
+      operation: {
+        value: "get",
+        validate: function (v) {
+          return v === "get" || v === "put";
+        },
+      },
+      table: { value: "" },
+      timeout: {
+        value: 30,
+        validate: function (v) {
+          // Same rule as parseNumber in packages/core/lib/validate.js: absent -> default, number or numeric string.
+          if (v === undefined || v === null || v === "") return true;
+          if (typeof v !== "number" && typeof v !== "string") return false;
+          const n = Number(String(v).trim());
+          return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+        },
+      },
+    },
+    paletteLabel: "dynamodb",
+    inputs: 1,
+    outputs: 1,
+    inputLabels: "request",
+    outputLabels: "response",
+    icon: "db.svg",
+    label: function () {
+      return this.name || "dynamodb " + this.operation;
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="aws3-dynamodb">
+  <div class="form-row">
+    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+    <input type="text" id="node-input-aws" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <select id="node-input-operation">
+      <option value="get">get</option>
+      <option value="put">put</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-input-table"><i class="fa fa-table"></i> Table</label>
+    <input type="text" id="node-input-table" placeholder="table name" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+    seconds (1–900)
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
+  </div>
+</script>
+
+<script type="text/markdown" data-help-name="aws3-dynamodb">
+  Reads or writes one item in an Amazon DynamoDB table.
+
+  ### Inputs
+
+  : payload (object) : Input of the operation, with the keys of the AWS API. If `msg.payload` is not present or is `null`, the node uses `{}`. Any value that is not a plain object causes an `INVALID_INPUT` error.
+
+  ### Outputs
+
+  : payload (object) : Response of the operation without `$metadata`. Binary values are Buffers. Sets are arrays.
+
+  ### Details
+
+  The node sends `msg.payload` to DynamoDB. If `msg.payload` has no `TableName` and the Table field is not empty, the node uses the Table field. The node converts JavaScript values to and from DynamoDB types.
+
+  Operations:
+
+  : get : Reads one item. Supply `Key` in `msg.payload`. The item is in `msg.payload.Item`. Refer to [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html).
+  : put : Writes one item. Supply `Item` in `msg.payload`. Refer to [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html).
+
+  The Timeout field sets a time limit for each message, from 1 to 900 seconds (default 30). The time limit applies to the complete operation. If the operation is not complete in this time, the node cancels the request. When Node-RED stops the node (for example, when you deploy a change to it), the node cancels the messages that are not complete. Those messages do not go to a Catch node.
+
+  The AWS configuration node supplies the region, the endpoint, and the credentials.
+
+  If the node configuration is not valid, the node shows the error code in a red ring. Each message then fails with the same error code. A Catch node receives the code in `msg.error.code`.
+
+  : NO_CONFIG : The node has no AWS configuration node.
+  : INVALID_CONFIG : The AWS configuration node, the operation, or the timeout is not valid.
+
+  If a message fails, the node sends the original message to a Catch node and shows the error code in a red ring. The node removes the status after the next operation is complete without an error. The error code is in `msg.error.code`. For an error from AWS or the network, `msg.error.cause` contains the original error. An AWS service error also has `$metadata`.
+
+  : INVALID_INPUT : `msg.payload` is not a plain object (for example a string, an array, a Date, or a Buffer).
+  : TIMEOUT : The operation was not complete before the time limit.
+  : AWS error name : AWS rejected the request (for example `ResourceNotFoundException`).
+  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
+  : AWS_ERROR : Any other failure without a code.
+
+  ### References
+
+  - [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html) - input and output of `get`
+  - [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html) - input and output of `put`
+</script>

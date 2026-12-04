@@ -1,0 +1,38 @@
+{
+  "name": "@pdeng/node-red-aws-core",
+  "version": "0.1.0",
+  "description": "Shared AWS config node and service-node API for Node-RED (AWS SDK for JavaScript v3)",
+  "license": "MIT",
+  "keywords": [
+    "node-red",
+    "aws"
+  ],
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "node-red": {
+    "version": ">=5.0.0",
+    "nodes": {
+      "aws3-config": "nodes/aws3-config.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "nodes/",
+    "lib/",
+    "templates/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@aws-sdk/credential-providers": "3.1184.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

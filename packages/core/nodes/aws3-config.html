@@ -1,0 +1,121 @@
+<script type="text/javascript">
+  RED.nodes.registerType("aws3-config", {
+    category: "config",
+    defaults: {
+      name: { value: "" },
+      // The validators follow packages/core/lib/validate.js (resolveSettings): keep both in step.
+      region: {
+        value: "us-east-1",
+        required: true,
+        validate: function (v) {
+          return typeof v === "string" && v.trim() !== "";
+        },
+      },
+      endpoint: {
+        value: "",
+        validate: function (v) {
+          if (v === undefined || v === null) return true;
+          if (typeof v !== "string") return false;
+          if (v.trim() === "") return true;
+          try {
+            const url = new URL(v.trim());
+            return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
+          } catch {
+            return false;
+          }
+        },
+      },
+      credMode: {
+        value: "chain",
+        validate: function (v) {
+          return v === undefined || v === null || v === "" || v === "chain" || v === "keys";
+        },
+      },
+    },
+    credentials: {
+      accessKeyId: { type: "text" },
+      secretAccessKey: { type: "password" },
+      sessionToken: { type: "password" },
+    },
+    oneditprepare: function () {
+      if (!this.credMode) $("#node-config-input-credMode").val("chain"); // imported flow without credMode
+      const show = () => {
+        $(".aws3-config-keys").toggle($("#node-config-input-credMode").val() === "keys");
+      };
+      $("#node-config-input-credMode").on("change", show);
+      show();
+    },
+    label: function () {
+      return this.name || this.region || "aws3-config";
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="aws3-config">
+  <div class="form-row">
+    <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-config-input-name" placeholder="Name" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
+    <input type="text" id="node-config-input-region" placeholder="us-east-1" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
+    <input type="text" id="node-config-input-endpoint" placeholder="optional, e.g. http://localhost:4566" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
+    <select id="node-config-input-credMode">
+      <option value="chain">Default provider chain</option>
+      <option value="keys">Access keys</option>
+    </select>
+  </div>
+  <div class="form-row aws3-config-keys">
+    <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+    <input type="text" id="node-config-input-accessKeyId" autocomplete="off" />
+  </div>
+  <div class="form-row aws3-config-keys">
+    <label for="node-config-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+    <input type="password" id="node-config-input-secretAccessKey" autocomplete="new-password" />
+  </div>
+  <div class="form-row aws3-config-keys">
+    <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+    <input type="password" id="node-config-input-sessionToken" autocomplete="new-password" placeholder="optional" />
+  </div>
+</script>
+
+<script type="text/markdown" data-help-name="aws3-config">
+  This node stores the region, endpoint, and credentials for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
+
+  ### Properties
+
+  : Region (string) : AWS region, for example `us-east-1`.
+  : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name or password in the URL. Leave the field empty to use the public AWS endpoint.
+  : Credentials (string) : `Default provider chain` or `Access keys`.
+  : Access key ID, Secret key, Session token (string) : Fields for `Access keys`. The access key ID and the secret key are necessary. You can leave the session token empty.
+
+  ### Details
+
+  #### Default provider chain
+
+  The node reads the credentials in the same way as the AWS SDK. The chain reads these sources:
+
+  - Environment variables.
+  - The SSO token cache.
+  - A web identity token.
+  - The files `~/.aws/credentials` and `~/.aws/config`.
+  - An ECS or EC2 role.
+
+  #### Access keys
+
+  The node uses the keys that you enter. Node-RED stores them as credentials. The exported flow does not contain them.
+
+  #### Errors
+
+  If the region, endpoint, credential mode, or access keys are not valid, the configuration node does not stop the flow. Each node that uses it shows the status `INVALID_CONFIG` in a red ring. Each message to those nodes fails with the error code `INVALID_CONFIG`. A Catch node receives the code in `msg.error.code`.
+
+  ### References
+
+  - [Setting credentials in Node.js](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) - the credential provider chain
+</script>

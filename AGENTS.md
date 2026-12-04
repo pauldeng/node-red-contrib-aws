@@ -1,0 +1,23 @@
+# Agent guide — @pdeng/node-red-aws-*
+
+npm workspaces monorepo: `packages/core` (config node `aws3-config` + public API `registerService`), and one package per AWS service built only on that API. Follow user instructions and existing authorization. Local completion does not require a commit or release.
+
+Type names (`aws3-*`), persisted fields, message shapes, error codes, and the core public API (`registerService`, `AwsNodeError`, `normalize`) are public contracts. Third-party service packages in other repos depend on them.
+
+## Commands
+
+- `npm run check` — package sanity + editor contract per workspace, async-style gate
+- `npm test` — checks, unit, and real-runtime tests (Docker: moto) once
+- `npm run test:unit` / `npm run test:runtime` — focused tiers
+- `npm run test:e2e` — editor behavior; inspect screenshots for visual claims
+- `npm run lint && npm run format:check`
+
+## Contracts
+
+- Node-RED >= 5 on Node.js >= 24. Exact pins; one `@aws-sdk/*` version across workspaces.
+- Each input settles once with `done()`/`done(err)`; `done(err)` always gets an `AwsNodeError` so Catch has `msg.error.code`.
+- The config node owns SDK clients until close. Service nodes own their in-flight messages; close aborts them without Catch.
+- Secrets use Node-RED credentials. Imported flows bypass editor validation: validate at runtime, latch config errors at startup.
+- `async`/`await` only: no promise chains or `new Promise` (`npm run check` enforces it; exceptions carry `allow-promise:`).
+- Documented Node-RED APIs only. Report passed/failed/not-run checks precisely.
+- `docs/DESIGN.md` and `docs/PLAN.md` are local-only; never commit them.

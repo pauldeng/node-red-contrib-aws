@@ -1,0 +1,5 @@
+mise.toml
+package-lock.json
+.deferred/
+docs/DESIGN.md
+docs/PLAN.md

@@ -1,0 +1,278 @@
+"use strict";
+// T3c pure logic: normalize, plain-object check, error wrapping, and the input/output/status contract (fake RED).
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const { registerService, AwsNodeError, normalize } = require("@pdeng/node-red-aws-core");
+const { toAwsNodeError } = require("../../packages/core/lib/errors");
+const { isPlainObject } = require("../../packages/core/lib/validate");
+
+test("normalize: $metadata, Uint8Array, Set, Date", () => {
+  const backing = new Uint8Array([1, 2, 3, 4, 5]);
+  const view = new Uint8Array(backing.buffer, 1, 3);
+  const buf = Buffer.from("x");
+  const when = new Date(0);
+  const out = normalize({
+    $metadata: { httpStatusCode: 200 },
+    Item: { b: view, buf, s: new Set([new Uint8Array([9]), "a"]), when, n: [view], deep: { $metadata: 1 } },
+    Count: 0,
+    Nil: null,
+  });
+  assert.ok(!("$metadata" in out));
+  assert.ok(Buffer.isBuffer(out.Item.b));
+  assert.deepEqual([out.Item.b.byteOffset - backing.byteOffset, out.Item.b.byteLength], [1, 3]);
+  assert.equal(out.Item.b.buffer, backing.buffer, "no copy");
+  assert.equal(out.Item.buf, buf, "Buffer kept");
+  assert.ok(Array.isArray(out.Item.s) && Buffer.isBuffer(out.Item.s[0]) && out.Item.s[1] === "a");
+  assert.equal(out.Item.when, when);
+  assert.ok(Buffer.isBuffer(out.Item.n[0]));
+  assert.deepEqual(out.Item.deep, { $metadata: 1 }, "only the top level loses $metadata");
+  assert.deepEqual([out.Count, out.Nil], [0, null]);
+  assert.deepEqual(normalize({ a: 1 }), { a: 1 });
+  assert.equal(normalize(undefined), undefined);
+});
+
+test("normalize: Uint8Array and Set from another vm realm (Function node) are converted", () => {
+  const out = normalize({
+    $metadata: {},
+    b: vm.runInNewContext("new Uint8Array([1, 2])"),
+    s: vm.runInNewContext("new Set(['a', new Uint8Array([3])])"),
+  });
+  assert.ok(Buffer.isBuffer(out.b));
+  assert.deepEqual([...out.b], [1, 2]);
+  assert.ok(Array.isArray(out.s) && out.s[0] === "a" && Buffer.isBuffer(out.s[1]));
+});
+
+test("toAwsNodeError: always an AwsNodeError with a non-empty string code, across realms", () => {
+  const foreign = (src) => vm.runInNewContext(src);
+  const code = (e) => toAwsNodeError(e).code;
+  // Not a real Error: wrapped, never returned as is.
+  const fake = { name: "AwsNodeError", code: "X" };
+  assert.ok(toAwsNodeError(fake) instanceof AwsNodeError);
+  assert.equal(code(fake), "AWS_ERROR");
+  assert.equal(toAwsNodeError(fake).cause, fake);
+  // Empty code is not usable.
+  const empty = new AwsNodeError("", "m");
+  assert.notEqual(toAwsNodeError(empty), empty);
+  assert.equal(code(empty), "AWS_ERROR");
+  // A real AwsNodeError passes unchanged, also from another realm.
+  const own = new AwsNodeError("PARSE_ERROR", "m");
+  assert.equal(toAwsNodeError(own), own);
+  const foreignOwn = foreign('Object.assign(new Error("m"), { name: "AwsNodeError", code: "PARSE_ERROR" })');
+  assert.equal(toAwsNodeError(foreignOwn), foreignOwn);
+  // Other realm: code, AggregateError inner code, name with $metadata are kept.
+  assert.equal(code(foreign('Object.assign(new Error("x"), { code: "ECONNREFUSED" })')), "ECONNREFUSED");
+  assert.equal(
+    code(foreign('new AggregateError([new Error("a"), Object.assign(new Error("b"), { code: "ETIMEDOUT" })], "m")')),
+    "ETIMEDOUT",
+  );
+  assert.equal(
+    code(foreign('Object.assign(new Error("x"), { name: "ResourceNotFoundException", $metadata: {} })')),
+    "ResourceNotFoundException",
+  );
+  // A name that is not a string never becomes the code.
+  assert.equal(code(Object.assign(new Error("x"), { name: 5, $metadata: {} })), "AWS_ERROR");
+  assert.equal(code(Object.assign(new Error("x"), { name: "", $metadata: {} })), "AWS_ERROR");
+  assert.equal(toAwsNodeError(foreign('new Error("x")')).cause.message, "x");
+  assert.equal(code("a string"), "AWS_ERROR");
+});
+
+test("isPlainObject: same realm, other realm, null prototype, rejects the rest", () => {
+  class Foo {}
+  const yes = [
+    {},
+    { a: 1 },
+    Object.create(null),
+    vm.runInNewContext("({a: 1})"),
+    vm.runInNewContext("Object.create(null)"),
+  ];
+  const no = [
+    0,
+    false,
+    "",
+    "s",
+    [],
+    Buffer.alloc(1),
+    new Date(),
+    new Map(),
+    new Set(),
+    new Foo(),
+    () => 1,
+    1n,
+    Symbol("s"),
+  ];
+  for (const v of yes) assert.ok(isPlainObject(v));
+  for (const v of no) assert.ok(!isPlainObject(v), String(typeof v));
+  assert.ok(!isPlainObject(vm.runInNewContext("[]")));
+  assert.ok(!isPlainObject(vm.runInNewContext("new Set()")));
+  assert.ok(!isPlainObject(vm.runInNewContext("new (class A {})")));
+});
+
+// Fake RED: records handlers and status calls of every constructed node.
+function setup(spec, configs) {
+  let Ctor;
+  const RED = {
+    nodes: {
+      createNode(node) {
+        node.handlers = {};
+        node.statuses = [];
+        node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.status = (s) => node.statuses.push(s);
+      },
+      getNode: (id) => configs[id],
+      registerType: (_t, ctor) => (Ctor = ctor),
+    },
+  };
+  registerService(RED, spec);
+  return (config) => new Ctor(config);
+}
+class Cmd {
+  constructor(input) {
+    this.input = input;
+  }
+}
+let behaviour = async (command) => ({ $metadata: { httpStatusCode: 200 }, echoed: command.input });
+const cfgNode = { client: () => ({ send: (command) => behaviour(command) }) };
+const spec = {
+  type: "aws3-test",
+  operations: { op: { command: Cmd, fields: { table: "TableName" } } },
+};
+const make = setup(spec, { c: cfgNode });
+const send = async (node, msg) => {
+  const sent = [];
+  const calls = [];
+  await node.handlers.input(
+    msg,
+    (m) => sent.push(m),
+    (...args) => calls.push(args),
+  );
+  assert.equal(calls.length, 1, "done() called exactly once");
+  return { sent, err: calls[0][0] };
+};
+
+test("payload matrix", async () => {
+  const node = make({ aws: "c", operation: "op", table: "T" });
+  for (const payload of [undefined, null, {}, vm.runInNewContext("({Key: 1})")]) {
+    const { sent, err } = await send(node, { payload, topic: "t" });
+    assert.equal(err, undefined);
+    assert.equal(sent[0].topic, "t");
+    assert.equal(sent[0].payload.echoed.TableName, "T");
+  }
+  class Foo {}
+  const bad = [0, false, "", "s", [], Buffer.alloc(1), new Date(), new Map(), new Set(), new Foo()];
+  for (const payload of bad) {
+    const msg = { payload, topic: "t" };
+    const { sent, err } = await send(node, msg);
+    assert.equal(sent.length, 0);
+    assert.ok(err instanceof AwsNodeError);
+    assert.equal(err.code, "INVALID_INPUT");
+    assert.deepEqual(Object.keys(msg), ["payload", "topic"]);
+    assert.equal(msg.payload, payload, "msg unchanged on error");
+  }
+});
+
+test("field fill: missing key only, payload wins, input copied", async () => {
+  const seen = [];
+  behaviour = async (command) => (seen.push(command.input), {});
+  const cases = [
+    [{ table: "N" }, {}, "N"],
+    [{ table: "N" }, { TableName: undefined }, "N"],
+    [{ table: "N" }, { TableName: "P" }, "P"],
+    [{ table: "N" }, { TableName: "" }, ""],
+    [{ table: "N" }, { TableName: null }, null],
+    [{ table: "" }, {}, undefined],
+    [{}, {}, undefined],
+    [{ table: null }, {}, undefined],
+    [{ table: 5 }, {}, undefined],
+  ];
+  for (const [config, payload, expected] of cases) {
+    const original = { ...payload };
+    const msg = { payload };
+    await send(make({ aws: "c", operation: "op", ...config }), msg);
+    assert.equal(seen.at(-1).TableName, expected, JSON.stringify([config, payload]));
+    assert.notEqual(seen.at(-1), payload, "shallow copy");
+    assert.deepEqual(payload, original, "caller payload not mutated");
+  }
+});
+
+test("errors: always an AwsNodeError, code order", async () => {
+  const aws = Object.assign(new Error("not found"), {
+    name: "ResourceNotFoundException",
+    $metadata: { httpStatusCode: 400 },
+  });
+  const nameOnly = Object.assign(new Error("x"), { name: "Custom" });
+  const generic$ = Object.assign(new Error("x"), { $metadata: {} });
+  const aggregate = new AggregateError(
+    [new Error("a"), Object.assign(new Error("b"), { code: "ECONNREFUSED" })],
+    "all",
+  );
+  const own = new AwsNodeError("PARSE_ERROR", "static");
+  const cases = [
+    [own, "PARSE_ERROR", own],
+    [aws, "ResourceNotFoundException", aws],
+    [Object.assign(new Error("m"), { code: "ECONNREFUSED" }), "ECONNREFUSED"],
+    [Object.assign(new Error("m"), { code: "E1", name: "Named", $metadata: {} }), "E1"],
+    [Object.assign(new Error("m"), { code: 42 }), "AWS_ERROR"],
+    [Object.assign(new Error("m"), { code: "" }), "AWS_ERROR"],
+    [aggregate, "ECONNREFUSED", aggregate],
+    [new AggregateError([new Error("a")], "all"), "AWS_ERROR"],
+    [nameOnly, "Custom", nameOnly],
+    [generic$, "Error", generic$],
+    [new Error("plain"), "AWS_ERROR"],
+    [new TypeError("t"), "AWS_ERROR"],
+    ["a string", "AWS_ERROR"],
+    [undefined, "AWS_ERROR"],
+    [{ code: "FAKE", message: "m" }, "AWS_ERROR"],
+  ];
+  for (const [thrown, code, cause] of cases) {
+    behaviour = async () => {
+      throw thrown;
+    };
+    const msg = { payload: { a: 1 } };
+    const { sent, err } = await send(make({ aws: "c", operation: "op" }), msg);
+    assert.equal(sent.length, 0);
+    assert.ok(err instanceof AwsNodeError, String(thrown));
+    assert.equal(err.code, code, String(thrown));
+    if (thrown === own) assert.equal(err, own, "AwsNodeError passes unchanged");
+    else assert.equal(err.cause, thrown);
+    assert.deepEqual(msg, { payload: { a: 1 } }, "msg unchanged on error");
+    assert.equal(typeof err.message, "string");
+    if (cause === undefined && !(thrown instanceof Error)) assert.equal(err.message, "Operation failed");
+  }
+});
+
+test("status: only on a code change, cleared by the first success", async () => {
+  const node = make({ aws: "c", operation: "op" });
+  const run = async (fn) => {
+    behaviour = fn;
+    return send(node, { payload: {} });
+  };
+  const fail = (code) => async () => {
+    throw new AwsNodeError(code, "m");
+  };
+  const ok = async () => ({});
+  await run(ok);
+  assert.deepEqual(node.statuses, [], "success with no prior error: no status call");
+  await run(fail("A"));
+  await run(fail("A"));
+  await run(fail("B"));
+  await run(fail("B"));
+  await run(ok);
+  await run(ok);
+  await run(fail("B"));
+  assert.deepEqual(node.statuses, [
+    { fill: "red", shape: "ring", text: "A" },
+    { fill: "red", shape: "ring", text: "B" },
+    {},
+    { fill: "red", shape: "ring", text: "B" },
+  ]);
+  await send(node, { payload: 0 }); // INVALID_INPUT is an error code too
+  assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "INVALID_INPUT" });
+});
+
+test("status: a latched startup error is not re-announced per message", async () => {
+  const node = make({ aws: "ghost", operation: "op" });
+  assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "NO_CONFIG" }]);
+  for (let i = 0; i < 2; i++) assert.equal((await send(node, { payload: {} })).err.code, "NO_CONFIG");
+  assert.equal(node.statuses.length, 1);
+});
