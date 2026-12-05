@@ -62,6 +62,7 @@ const sanitized =
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-secrets-manager",
+    apiVersion: 1,
     client: sm.SecretsManagerClient,
     operations: {
       getSecretValue: {

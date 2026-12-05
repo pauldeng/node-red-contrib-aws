@@ -10,7 +10,7 @@ const {
   parseSweepArgs,
   SKIP_MESSAGE,
 } = require("../helpers/aws-target");
-const { isolatedEnv } = require("../helpers/node-red");
+const { isolatedEnv } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 const KEYS = { AWS_ACCESS_KEY_ID: "AKIA", AWS_SECRET_ACCESS_KEY: "s", AWS_SESSION_TOKEN: "t" };
 const TOKEN = { LOCALSTACK_AUTH_TOKEN: "ls-secret" };

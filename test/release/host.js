@@ -8,7 +8,7 @@ const { mkdtemp, mkdir, rm, writeFile } = require("node:fs/promises");
 const { rmSync } = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { startNodeRed, isolatedEnv } = require("../helpers/node-red");
+const { startNodeRed, isolatedEnv } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 const ROOT = path.resolve(__dirname, "../..");
 const run = promisify(execFile);
@@ -37,13 +37,19 @@ async function createHost() {
     await rm(dir, { recursive: true, force: true });
     throw new Error(`temp dir ${dir} is inside the repo: set TMPDIR outside it`);
   }
-  const npm = async (cwd, args) => {
-    const pending = run("npm", [...args, "--no-audit", "--no-fund"], { cwd, env: isolatedEnv(), timeout: 300_000 });
+  const npm = async (cwd, args, env = {}) => {
+    const pending = run("npm", [...args, "--no-audit", "--no-fund"], {
+      cwd,
+      env: { ...isolatedEnv(), ...env },
+      timeout: 300_000,
+    });
     children.add(pending.child);
     try {
       return (await pending).stdout;
     } catch (err) {
-      throw new Error(`npm ${args.join(" ")} failed in ${cwd}:\n${err.stderr || err.message}`, { cause: err });
+      throw new Error(`npm ${args.join(" ")} failed in ${cwd}:\n${err.stdout ?? ""}${err.stderr || err.message}`, {
+        cause: err,
+      });
     } finally {
       children.delete(pending.child);
     }

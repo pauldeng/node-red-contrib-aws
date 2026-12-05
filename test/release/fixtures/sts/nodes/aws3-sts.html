@@ -1,34 +1,46 @@
 <script type="text/javascript">
-  RED.nodes.registerType("aws3-sts", {
-    category: "AWS",
-    color: "#C7D7F0",
-    defaults: {
-      name: { value: "" },
-      aws: { type: "aws3-config", required: true },
-      operation: {
-        value: "getCallerIdentity",
-        validate: function (v) {
-          return ["getCallerIdentity"].indexOf(v) !== -1;
+  (function () {
+    // The one table for the operation validator, the Operation select and the rows. Operation -> the rows it shows.
+    var OPERATIONS = { getCallerIdentity: [] };
+    RED.nodes.registerType("aws3-sts", {
+      category: "AWS",
+      color: "#C7D7F0",
+      defaults: {
+        name: { value: "" },
+        aws: { type: "aws3-config", required: true },
+        operation: {
+          value: "getCallerIdentity",
+          validate: function (v) {
+            return typeof v === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, v);
+          },
+        },
+        timeout: {
+          value: 30,
+          validate: function (v) {
+            if (v === undefined || v === null || v === "") return true;
+            if (typeof v !== "number" && typeof v !== "string") return false;
+            var n = Number(String(v).trim());
+            return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+          },
         },
       },
-      timeout: {
-        value: 30,
-        validate: function (v) {
-          if (v === undefined || v === null || v === "") return true;
-          if (typeof v !== "number" && typeof v !== "string") return false;
-          var n = Number(String(v).trim());
-          return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
-        },
+      paletteLabel: "sts",
+      inputs: 1,
+      outputs: 1,
+      icon: "white-globe.svg",
+      label: function () {
+        return this.name || (this.operation ? "sts " + this.operation : "sts");
       },
-    },
-    paletteLabel: "sts",
-    inputs: 1,
-    outputs: 1,
-    icon: "white-globe.svg",
-    label: function () {
-      return this.name || (this.operation ? "sts " + this.operation : "sts");
-    },
-  });
+      oneditprepare: function () {
+        var select = $("#node-input-operation");
+        Object.keys(OPERATIONS).forEach(function (op) {
+          select.append($("<option>", { value: op, text: op }));
+        });
+        // A missing or unknown saved value selects no option, so the open dialog shows the validator error.
+        select.val(typeof this.operation === "string" ? this.operation : "");
+      },
+    });
+  })();
 </script>
 
 <script type="text/html" data-template-name="aws3-sts">
@@ -38,9 +50,7 @@
   </div>
   <div class="form-row">
     <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-    <select id="node-input-operation">
-      <option value="getCallerIdentity">getCallerIdentity</option>
-    </select>
+    <select id="node-input-operation"></select>
   </div>
   <div class="form-row">
     <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>

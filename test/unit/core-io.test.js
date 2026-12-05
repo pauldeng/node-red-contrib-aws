@@ -145,6 +145,7 @@ let behaviour = async (command) => ({ $metadata: { httpStatusCode: 200 }, echoed
 const cfgNode = { client: () => ({ send: (command) => behaviour(command) }) };
 const spec = {
   type: "aws3-test",
+  client: class {},
   operations: { op: { command: Cmd, fields: { table: "TableName" } } },
 };
 const make = setup(spec, { c: cfgNode });

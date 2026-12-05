@@ -54,6 +54,7 @@ packages/core/            @pauldeng/node-red-contrib-aws
   lib/validate.js         parseNumber and the checks of the configuration node.
   nodes/aws3-config.*     The configuration node (runtime and editor).
   templates/              The editor template for service package authors.
+  test-kit/               The test kit for service package authors (subpath export ./test-kit).
 packages/dynamodb/        @pauldeng/node-red-contrib-aws-dynamodb (nodes/, examples/)
 packages/secrets-manager/ @pauldeng/node-red-contrib-aws-secrets-manager (nodes/, examples/)
 scripts/                  Package, editor, and async-style checks. The runtime test runner.
@@ -61,18 +62,20 @@ test/                     helpers, unit, runtime, e2e, release.
 docs/                     This documentation.
 ```
 
-Each package has a `files` list in `package.json`. The npm tarball has only the runtime files, the editor files, the README, the changelog, and the license. It also has the examples (the core package has `templates/`).
+Each package has a `files` list in `package.json`. The npm tarball has only the runtime files, the editor files, the README, the changelog, and the license. It also has the examples (the core package has `templates/` and `test-kit/`).
 
 ## Core public API
 
 The public API is a contract. Third-party packages in other repositories depend on it. The type names (`aws3-*`), the saved fields, the message shapes, and the error codes are also public. Everything else in the core package is private. The [service package guide](SERVICE_PACKAGE.md) describes the API for authors.
 
-The core package exports four items. The module is CommonJS.
+The core package exports five items and a test kit. The module is CommonJS.
 
-- `registerService(RED, spec)`: registers a service node type. `spec` has `type`, `client`, an optional `wrapClient(raw)`, and `operations`.
+- `registerService(RED, spec)`: registers a service node type. `spec` has `type`, `client`, an optional `wrapClient(raw)`, an optional `apiVersion`, and `operations`. `registerService` checks the spec first. It throws a `TypeError` that names the bad key, before it registers the type. This is an author error, so it is not a latched node error. The checks: `type` is a non-empty string; `client` and `wrapClient` are functions; `operations` is a non-empty plain object; each operation has exactly one function of `command` and `run`; `fields` is a plain object of non-empty strings; `validate` is a function.
+- `API_VERSION`: the integer version of this API (1). A spec can set `apiVersion`. If it is not an integer of 1 or more, or is more than `API_VERSION`, `registerService` throws. The message gives both numbers and tells the user to update the core package.
 - `AwsNodeError(code, message, options)`: an error with a stable code. `options` goes to `Error`, for example `{ cause }`.
 - `normalize(value)`: removes the top-level `$metadata`. It converts `Uint8Array` to `Buffer` (without a copy for a `Buffer`) and `Set` to an array. It converts the elements too. It keeps `Date`.
 - `parseNumber(value, { name, min, max, integer, def })`: the number rule for editor values. The editor saves numbers as strings. A missing value, `null`, or `""` gives `def`. A number or a numeric string in the range gives a number. Any other value throws `INVALID_CONFIG`.
+- `@pauldeng/node-red-contrib-aws/test-kit` (subpath export): `startNodeRed` (a real Node-RED child process for tests; it finds `node-red` in the project of the caller, and `packageDir` loads the package under test), `isolatedEnv` (the environment of the child process, without the AWS variables of the host), `loadEditorDef(htmlFile)` (runs the editor script with a fake `RED`), and `checkService({ nodeFile, htmlFile })` (checks that the editor and the runtime agree). `registerService` sets a non-enumerable `spec` property on the registered constructor, and `checkService` reads it. The kit is public, like the rest of the API.
 
 An operation has exactly one of `command` or `run`:
 
@@ -86,9 +89,9 @@ An operation can also have these keys:
 
 The core package never uses `instanceof` on an `@aws-sdk/*` or `@smithy/*` class. A service package with its own SDK copy still works.
 
-The editor contract: the configuration node type is `aws3-config`. A service node has `defaults.aws = { type: "aws3-config", required: true }`. The core package reads the properties `aws`, `operation`, and `timeout`. The core package has no editor API. Authors copy `templates/service-node.html`.
+The editor contract: the configuration node type is `aws3-config`. A service node has `defaults.aws = { type: "aws3-config", required: true }`. The core package reads the properties `aws`, `operation`, and `timeout`. The core package has no editor API. Authors copy `templates/service-node.html`. In each editor file, one `OPERATIONS` table (operation to the rows that it shows) drives the `operation` validator, the options of the select (built in `oneditprepare`), and the show and hide of the rows.
 
-A service package lists the core package in `peerDependencies` with the range `>=0.1.0 <1.0.0`. Its `dependencies` list the `@aws-sdk/client-*` packages that it needs.
+A service package lists the core package in `peerDependencies` with the range `^0.1.0`. Its `dependencies` list the `@aws-sdk/client-*` packages that it needs. The packages of this repository pin them to an exact version. A third-party package can use a caret range.
 
 ## The configuration node and client ownership
 
@@ -222,7 +225,7 @@ One helper, `test/helpers/aws-target.js`, decides where the runtime tests send A
 
 ## Known limits
 
-- A service package from another repository can install another SDK version. The install can then hold more than one copy of `@aws-sdk/core`.
-- The core package does not check that its version fits a service package.
+- A service package from another repository can install another SDK version. The install then holds more than one copy of `@aws-sdk/core`. This costs install size only. A release test proves that a service with another `@aws-sdk/client-sts` version works.
+- The core package checks `apiVersion` only. It does not check the full version of the core package against a service package. The peer range does that.
 - After a Palette Manager install or removal, the user must restart Node-RED.
 - A flow that uses `aws3-config` credentials in the mode `keys` must get the keys again after an import.

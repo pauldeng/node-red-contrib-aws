@@ -4,6 +4,7 @@
 
 This package has the `aws3-secrets-manager` node with six operations: `getSecretValue`, `createSecret`, `putSecretValue`, `describeSecret`, `listSecrets`, and `deleteSecret`.
 
+- The peer dependency on the core package is `^0.1.0`. The editor builds the Operation select and the rows from one `OPERATIONS` table. The saved properties and the behavior do not change.
 - The node icon is the AWS Secrets Manager icon of the AWS Architecture Icons.
 - Added the `aws3-secrets-manager` node.
 - Added the Output field of `getSecretValue`. The value `value` (default) gives the secret. The value `response` gives the complete response.

@@ -1,19 +1,20 @@
 "use strict";
+// Test kit: part of the public API of @pauldeng/node-red-contrib-aws (subpath "./test-kit").
 // Real Node-RED child with temporary storage and an OS-assigned port (no probe/bind race).
 // Register comms waiters BEFORE deploy/inject; they do not replay prior debug messages.
-// In this monorepo Node-RED loads the workspace packages through the node_modules symlinks
-// (registry scans node_modules above its own install), so no nodesDir is set.
-// Clean-dir mode: `redJs` (red.js of a Node-RED installed outside the repo) and `userDir` (a directory that the caller
-// owns, with the packages installed in it). The registry then sees only what the userDir holds. stop() keeps that userDir.
+// `packageDir`: the root of the package under test. Node-RED loads it through the nodesDir setting, with its icons and
+// examples, although it is not in node_modules. Node-RED loads the core package from the node_modules of the project.
+// `redJs` and `userDir` (a directory that the caller owns, with packages installed in it) are for a clean install. stop() keeps that userDir.
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { createRequire } = require("node:module");
 const os = require("node:os");
 const path = require("node:path");
 
 // Tests never use host AWS credentials, never get the LocalStack token, and never wait on the EC2 metadata service. The caller adds its own AWS_* on top
-// (aws-target `childEnv`). An opted-in AWS_PROFILE needs the host's profile files, so those keep their normal paths.
+// (for example `childEnv` of the test target). An opted-in AWS_PROFILE needs the host's profile files, so those keep their normal paths.
 function isolatedEnv(extra = {}) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_") && k !== "LOCALSTACK_AUTH_TOKEN"),
@@ -33,8 +34,9 @@ async function startNodeRed({
   env = {},
   timeoutMs = 30_000,
   log = false,
-  redJs = require.resolve("node-red/red.js"),
+  redJs = createRequire(path.join(process.cwd(), "package.json")).resolve("node-red/red.js"), // the caller's node-red, not a copy under core
   userDir: givenUserDir,
+  packageDir,
 } = {}) {
   const userDir = givenUserDir ?? (await mkdtemp(path.join(os.tmpdir(), "nr-test-")));
   const lines = [];
@@ -94,6 +96,7 @@ async function startNodeRed({
         credentialSecret: "test-secret",
         editorTheme: { tours: false, projects: { enabled: false } },
         telemetry: { enabled: false },
+        ...(packageDir && { nodesDir: path.resolve(packageDir) }),
         logging: { console: { level: "info", metrics: false, audit: false } },
         ...settings,
       })};\n`,

@@ -2,7 +2,7 @@
 // A real Node-RED for each spec file, started through the same harness the runtime tests use (ephemeral port,
 // AWS_* scrubbed, no AWS call). Every test also fails on a browser console error or a page error.
 const base = require("@playwright/test");
-const { startNodeRed } = require("../helpers/node-red");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 exports.test = base.test.extend({
   browserErrors: [

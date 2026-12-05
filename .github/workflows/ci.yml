@@ -41,12 +41,12 @@ jobs:
           name: editor-test-results
           path: test-results/
           if-no-files-found: ignore
-  # Needs the LocalStack secret. A fork pull request has no secrets, so the job does not run for it (shown as skipped).
+  # Needs the LocalStack secret. A fork pull request and a Dependabot pull request have no secrets, so the job does not run for them (shown as skipped).
   # In every other case the job always runs the runtime tier: a missing secret fails the job, it never skips the tests.
   runtime:
     name: runtime tests against LocalStack (Node ${{ matrix.node }})
     needs: fast
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy: { fail-fast: false, max-parallel: 1, matrix: { node: ["24", "26"] } } # Docker: one run at a time

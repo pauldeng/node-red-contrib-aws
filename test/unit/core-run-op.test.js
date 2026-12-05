@@ -30,6 +30,7 @@ const received = [];
 const make = setup(
   {
     type: "aws3-test",
+    client: class {},
     operations: {
       op: {
         fields: { table: "TableName" },
@@ -38,11 +39,6 @@ const make = setup(
           return behaviour(args);
         },
       },
-      neither: {},
-      both: { command: class {}, run: async () => 1 },
-      runFalse: { run: false },
-      commandObject: { command: {} },
-      runString: { run: "fn" },
     },
   },
   { c: cfgNode },
@@ -212,17 +208,3 @@ test("close while a run is in flight: quiet done(), signal aborted with reason c
     process.off("unhandledRejection", onUnhandled);
   }
 });
-
-for (const operation of ["neither", "both", "runFalse", "commandObject", "runString"]) {
-  test(`spec "${operation}" (not exactly one function of command and run) is latched as INVALID_CONFIG`, async () => {
-    const node = make({ aws: "c", operation });
-    assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "INVALID_CONFIG" }]);
-    const before = received.length;
-    const { run, sent, calls } = start(node);
-    await run;
-    assert.equal(sent.length, 0);
-    assert.equal(calls[0][0].code, "INVALID_CONFIG");
-    assert.equal(received.length, before, "no run call");
-    assert.equal(node.statuses.length, 1, "not re-announced per message");
-  });
-}

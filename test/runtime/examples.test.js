@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { readdirSync, existsSync } = require("node:fs");
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
-const { startNodeRed } = require("../helpers/node-red");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const packages = path.join(__dirname, "..", "..", "packages");

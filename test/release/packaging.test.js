@@ -28,11 +28,15 @@ const CONTENT = {
     required: [
       "index.js",
       "lib/run.js",
+      "test-kit/index.js",
+      "test-kit/node-red.js",
+      "test-kit/editor.js",
       "nodes/aws3-config.js",
       "nodes/aws3-config.html",
       "templates/service-node.html",
     ],
-    allowed: /^(index\.js|lib\/[\w-]+\.js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
+    allowed:
+      /^(index\.js|lib\/[\w-]+\.js|test-kit\/[\w-]+\.js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
   },
   dynamodb: {
     required: [

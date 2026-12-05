@@ -15,7 +15,7 @@ This document describes the test tiers, the test targets, and the setup. For the
 - `npm test` runs `check`, `unit`, and `runtime` one time.
 - `npm run lint` and `npm run format:check` check the source and the Markdown.
 - A focused run of one runtime file is `node --test --test-concurrency=1 test/runtime/<file>.test.js`.
-- The e2e tests do not call AWS. Each spec starts its own Node-RED. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory.
+- The e2e tests do not call AWS. Each spec starts its own Node-RED. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
 - Tests wait for events. They do not wait for a fixed time.
 
 ## Local setup (LocalStack)
@@ -50,7 +50,8 @@ Run the real AWS tests from a developer PC only. Do not run them in CI. They cre
 
 3. Enter the access key and the secret key in `mise.aws-real.local.toml`. Set `AWS_REGION` to a region that the policy permits. Git does not track this file.
 4. Run the tests: `MISE_ENV=aws-real mise exec -- npm run test:runtime`.
-5. List old test resources: `MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep`. Make sure that no other test run uses them. Then add `--delete` to delete them.
+5. To run only the real AWS mode, use `MISE_ENV=aws-real mise exec -- npm run test:real`. This script is `node scripts/test-runtime.mjs --real`. It fails unless `AWS_TEST_REAL=1` is set. The `aws-real` mise environment sets it.
+6. List old test resources: `MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep`. Make sure that no other test run uses them. Then add `--delete` to delete them.
 
 The mode `real` is active only if `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` are all set. The credentials can be `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` (and an optional `AWS_SESSION_TOKEN`), or `AWS_PROFILE`. If one is missing, the run fails at once. It never switches to LocalStack. Do not set `AWS_ENDPOINT_URL`. Credentials that are only in `~/.aws` do not select the mode.
 
@@ -154,7 +155,7 @@ The workflow `.github/workflows/ci.yml` runs on each pull request and on each pu
 
 The editor job and the runtime job start after the fast job passes.
 
-The runtime job needs the repository secret `LOCALSTACK_AUTH_TOKEN`. Add it in the repository settings (Secrets and variables, then Actions). A pull request from a fork has no secrets, so the runtime job does not run for it. In every other case, the job fails if the secret is not set.
+The runtime job needs the repository secret `LOCALSTACK_AUTH_TOKEN`. Add it in the repository settings (Secrets and variables, then Actions). A pull request from a fork and a pull request from Dependabot have no secrets, so the runtime job does not run for them. In every other case, the job fails if the secret is not set.
 
 CI does not run the release tier and does not run tests against real AWS.
 

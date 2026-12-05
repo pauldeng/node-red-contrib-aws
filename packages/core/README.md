@@ -24,7 +24,7 @@ The node stores the region, an optional endpoint, and the credentials. All `aws3
 
 ## API for service package authors
 
-The package exports `registerService`, `AwsNodeError`, `normalize`, and `parseNumber`. The template `templates/service-node.html` is the start of the editor part. Read the [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/SERVICE_PACKAGE.md).
+The package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. The subpath `@pauldeng/node-red-contrib-aws/test-kit` has test helpers for service packages: `startNodeRed`, `isolatedEnv`, `loadEditorDef`, and `checkService`. The template `templates/service-node.html` is the start of the editor part. Read the [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/SERVICE_PACKAGE.md).
 
 ## Documentation
 

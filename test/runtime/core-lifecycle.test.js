@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const http = require("node:http");
 const { once } = require("node:events");
-const { startNodeRed } = require("../helpers/node-red");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { childEnv, skipReason } = require("../helpers/aws-target");
 
 const stack = new AsyncDisposableStack();

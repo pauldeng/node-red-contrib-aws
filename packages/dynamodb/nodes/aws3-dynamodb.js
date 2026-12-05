@@ -69,6 +69,7 @@ function paged(Command) {
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-dynamodb",
+    apiVersion: 1,
     client: DynamoDBClient,
     wrapClient: (raw) => lib.DynamoDBDocumentClient.from(raw, { marshallOptions: { removeUndefinedValues: true } }),
     operations: {

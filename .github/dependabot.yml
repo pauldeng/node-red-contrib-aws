@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # All three workspaces pin the same exact SDK version. They must move together.
+      aws-sdk:
+        patterns:
+          - "@aws-sdk/*"
+          - "@smithy/*"
+
+  # Dependabot pull requests get no Actions secrets. The runtime job of ci.yml
+  # needs LOCALSTACK_AUTH_TOKEN, so it does not run for them. To run it, add
+  # the secret LOCALSTACK_AUTH_TOKEN as a Dependabot secret (Settings, Secrets
+  # and variables, Dependabot), then remove the dependabot[bot] check from ci.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

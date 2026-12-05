@@ -245,3 +245,19 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
     }
   }
 });
+
+for (const [name, props] of [
+  ["no operation", {}],
+  ["unknown operation", { operation: "noSuchOperation" }],
+]) {
+  test(`imported node with ${name}: the open dialog shows the error and a chosen operation clears it`, async ({
+    page,
+  }) => {
+    await nr.deploy(flowOf(ddb(props)));
+    await E.gotoEditor(page, nr);
+    await E.openNode(page, "ddb1");
+    await E.hasError(page, `#${P}-operation`);
+    await page.selectOption(`#${P}-operation`, "get");
+    await E.noError(page, `#${P}-operation`);
+  });
+}

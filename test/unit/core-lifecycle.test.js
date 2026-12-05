@@ -39,7 +39,7 @@ const cfgNode = {
     },
   }),
 };
-const make = setup({ type: "aws3-test", operations: { op: { command: Cmd } } }, { c: cfgNode });
+const make = setup({ type: "aws3-test", client: class {}, operations: { op: { command: Cmd } } }, { c: cfgNode });
 const start = (node, msg = { payload: {} }) => {
   const sent = [];
   const calls = [];

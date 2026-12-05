@@ -2,18 +2,11 @@
 // aws3-dynamodb editor validators (HTML) against the runtime startup rules: one case table, both implementations.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const vm = require("node:vm");
-const { readFileSync } = require("node:fs");
 const path = require("node:path");
+const { loadEditorDef } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 const file = path.join(__dirname, "../../packages/dynamodb/nodes");
-const html = readFileSync(path.join(file, "aws3-dynamodb.html"), "utf8");
-const code = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)[1];
-function loadDef($) {
-  let loaded;
-  vm.runInNewContext(code, { $, RED: { nodes: { registerType: (_t, d) => (loaded = d) } } });
-  return loaded;
-}
+const loadDef = ($) => loadEditorDef(path.join(file, "aws3-dynamodb.html"), $);
 // No dialog is open: the fake `$` finds no control, so the validators use the saved node properties (`this`).
 const def = loadDef(() => ({ length: 0 }));
 
@@ -51,9 +44,16 @@ test("operation validator accepts exactly the registered operations", () => {
     assert.equal(def.defaults.operation.validate(op), true, op);
     assert.equal(startupCode({ operation: op }), null, op);
   }
-  for (const op of ["", undefined, 5, "GET", "scanAll"]) {
+  for (const op of ["", undefined, 5, "GET", "scanAll", "toString", "constructor", "__proto__"]) {
     assert.equal(def.defaults.operation.validate(op), false, String(op));
     assert.equal(startupCode({ operation: op }), "INVALID_CONFIG", String(op));
+  }
+});
+
+test("the validators do not throw for a saved operation that is a key of Object.prototype", () => {
+  for (const operation of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(def.defaults.allPages.validate.call({ operation }, true), true, operation);
+    assert.equal(def.defaults.maxPages.validate.call({ operation, allPages: true }, "0"), true, operation);
   }
 });
 
@@ -157,9 +157,15 @@ test("maxPages validator: the open dialog operation and All pages checkbox win o
 
 // oneditprepare with a fake jQuery that records the checkbox and the row visibility.
 function prepare(saved, operation) {
-  const state = { checked: undefined, maxShown: undefined, handlers: [] };
+  const state = { operation, options: [], checked: undefined, maxShown: undefined, handlers: [] };
   const $ = (sel) => {
-    if (sel === "#node-input-operation") return { val: () => operation, on: (_e, fn) => state.handlers.push(fn) };
+    if (sel === "#node-input-operation") {
+      return {
+        val: (v) => (v === undefined ? state.operation : void (state.operation = v)),
+        append: (option) => state.options.push(option),
+        on: (_e, fn) => state.handlers.push(fn),
+      };
+    }
     if (sel === "#node-input-allPages") {
       return {
         prop: (_name, v) => (v === undefined ? state.checked : void (state.checked = v)),
@@ -169,7 +175,7 @@ function prepare(saved, operation) {
     if (sel === ".aws3-dynamodb-maxpages") return { toggle: (show) => (state.maxShown = show) };
     return { toggle: () => {} };
   };
-  loadDef($).oneditprepare.call(saved);
+  loadDef($).oneditprepare.call({ operation, ...saved });
   return state;
 }
 
@@ -191,4 +197,13 @@ test("editor: Max pages shows only for query or scan with All pages on", () => {
   assert.equal(prepare({ allPages: true }, "scan").maxShown, true);
   assert.equal(prepare({ allPages: "false" }, "scan").maxShown, false);
   assert.equal(prepare({ allPages: true }, "get").maxShown, false);
+});
+
+test("editor: the Operation select gets one option per operation and the saved value", () => {
+  const state = prepare({ operation: "query", allPages: true }, "get");
+  assert.equal(state.options.length, OPERATIONS.length);
+  assert.equal(state.operation, "query");
+  for (const saved of [undefined, null, 5, ["get"]]) {
+    assert.equal(prepare({ operation: saved }, "get").operation, "", `saved ${saved}: no option is selected`);
+  }
 });

@@ -71,6 +71,9 @@ For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 - [Troubleshooting](docs/TROUBLESHOOTING.md): one section for each error code, and the setup problems.
 - [Testing](docs/TESTING.md): the test tiers, LocalStack, real AWS, and the IAM policy for tests.
 - [Service package guide](docs/SERVICE_PACKAGE.md): how to write a service package in your own repository.
+- [Release](docs/RELEASE.md): how to publish the packages.
+- [Security](SECURITY.md): how to report a vulnerability, and the rules for sensitive data.
+- [Contributing](CONTRIBUTING.md): setup, commands, rules, and pull requests.
 - [Agent guide](AGENTS.md): the rules for contributors and AI agents.
 - The help text of each node (in the Node-RED editor sidebar) has the details of the operations.
 

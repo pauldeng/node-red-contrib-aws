@@ -2,7 +2,7 @@
 
 This guide tells how to write, test, and publish a service package for AWS in your own repository. A service package adds one Node-RED node for one AWS service. The package uses the shared `aws3-config` node of the core package `@pauldeng/node-red-contrib-aws`.
 
-The core package exports four items: `registerService`, `AwsNodeError`, `normalize`, and `parseNumber`. These items, the editor contract, and the error codes are public. All other files of the core package are private and can change. [Architecture](ARCHITECTURE.md) explains the design.
+The core package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. It also has a test kit (refer to "Test the package"). These items, the editor contract, and the error codes are public. All other files of the core package are private and can change. [Architecture](ARCHITECTURE.md) explains the design.
 
 ## What you write
 
@@ -32,15 +32,15 @@ Use this convention:
     "nodes": { "aws3-sts": "nodes/aws3-sts.js" }
   },
   "files": ["nodes/", "examples/", "README.md", "CHANGELOG.md", "LICENSE"],
-  "peerDependencies": { "@pauldeng/node-red-contrib-aws": ">=0.1.0 <1.0.0" },
-  "dependencies": { "@aws-sdk/client-sts": "3.1184.0" }
+  "peerDependencies": { "@pauldeng/node-red-contrib-aws": "^0.1.0" },
+  "dependencies": { "@aws-sdk/client-sts": "3.1185.0" }
 }
 ```
 
 Obey these rules:
 
 - Put the core package in `peerDependencies`. Do not put it in `dependencies`. A second copy of the core package registers `aws3-config` twice.
-- Pin each `@aws-sdk/client-*` package to an exact version. Use the same version as the `@aws-sdk/credential-providers` dependency of the core package. To read it, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version installs a second copy of `@aws-sdk/core`.
+- Set the SDK version of each `@aws-sdk/client-*` package. A caret range, for example `^3.1185.0`, is allowed. An exact pin is also allowed. If you use the same version as the `@aws-sdk/credential-providers` dependency of the core package, the install holds one copy of `@aws-sdk/core`. To read that version, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version only costs install size: npm installs a second copy of `@aws-sdk/core`, and the client works with the credentials of the core package. A release test of this repository proves it. (The packages in this repository use exact pins.)
 - Do not add a `"node-red": { "dependencies": [...] }` field. Node-RED hides the editor part of a module that another module lists in this field. The `package.json` of the user directory must list the hidden module too. Npm installs the core package as a peer, so the user directory does not list it. The `aws3-config` node then has no editor part. Without the field, npm installs the peer, and Node-RED shows the configuration node.
 - Use a `files` list. Put in it only the runtime files, the editor files, the examples, the README, the changelog, and the license.
 - Give the node type the name `aws3-<service>`. The type name must be unique. The runtime and the editor must use the same name.
@@ -57,24 +57,36 @@ const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-sts",
+    apiVersion: 1,
     client: STSClient,
     operations: { getCallerIdentity: { command: GetCallerIdentityCommand } },
   });
 };
 ```
 
-The core package exports `registerService`, `AwsNodeError`, `normalize`, and `parseNumber`. The module is CommonJS.
+The module is CommonJS.
 
 ### The spec
 
 `registerService(RED, spec)` registers the node type. The `spec` object has these keys:
 
 - `type` (string): the node type name.
-- `client`: the SDK client class. The configuration node makes one client for each class. It destroys the client when it closes. Do not make or destroy a client yourself.
+- `apiVersion` (optional, integer): the version of this API that the package was written for. The current version is `API_VERSION` (1), which the core package exports. If `apiVersion` is more than the version of the installed core package, `registerService` throws. The message gives both numbers and tells the user to update the core package. Set `apiVersion: 1`.
+- `client` (function): the SDK client class. The configuration node makes one client for each class. It destroys the client when it closes. Do not make or destroy a client yourself.
 - `wrapClient(raw)` (optional): returns a wrapper of the raw client, for example a DynamoDB document client. The configuration node keeps the wrapper with the raw client.
 - `operations`: an object. Each key is an operation name. The editor `operation` field must use the same names.
 
 The node reads three saved properties: `aws` (the configuration node), `operation`, and `timeout`. The timeout is in seconds, from 1 to 900. The default is 30.
+
+Validation: `registerService` checks the spec before it registers the node type. A spec that is not valid is an error of the author, not of the user. `registerService` throws a `TypeError` when Node-RED loads the package. The message names the bad key, for example `registerService: operations.get needs exactly one of command or run, and it must be a function`. These cases throw:
+
+- `type` is not a non-empty string.
+- `client` is not a function, or `wrapClient` is present and is not a function.
+- `operations` is not a plain object with at least one operation.
+- An operation does not have exactly one of `command` or `run`, and each must be a function.
+- `fields` of an operation is not a plain object of non-empty strings.
+- `validate` of an operation is present and is not a function.
+- `apiVersion` is present and is not an integer of 1 or more, or is more than `API_VERSION`.
 
 ### Operations
 
@@ -102,7 +114,7 @@ Each operation can also have these keys:
 Each input message ends one time. If the operation fails, the core package calls `done(err)` with an `AwsNodeError`. A Catch node reads the code in `msg.error.code`. For an error that the core package wraps, the original error is in `msg.error.cause`. These codes belong to the core package:
 
 - `NO_CONFIG`: the node has no `aws3-config` node, or the configuration node is closed.
-- `INVALID_CONFIG`: a property is not valid. This includes an operation that has both or neither of `command` and `run`.
+- `INVALID_CONFIG`: a property is not valid, for example an unknown `operation` or a `timeout` that is not in range.
 - `INVALID_INPUT`: `msg.payload` is not a plain object.
 - `TIMEOUT`: the time limit ended.
 
@@ -112,10 +124,12 @@ When Node-RED stops the node, the core package cancels the messages that are not
 
 ## The editor part
 
-Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the operations, and the fields. Remove the first comment line. Look at the operations. If no operation has a field, remove the field rows and the related properties. Remove the code in `oneditprepare` that shows the rows. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
+Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the `OPERATIONS` table, and the fields. Remove the first comment line. If no operation has a field, remove the field rows, the related properties, and the row names in the table. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
 
 - Keep `defaults.aws = { type: "aws3-config", required: true }`. Keep the property names `aws`, `operation`, and `timeout`.
-- Give each operation the form rows that it needs. Show and hide the rows in `oneditprepare`. Use one class for each row.
+- Write the operations one time, in the `OPERATIONS` table at the top of the editor script. Each key is an operation name (the same keys as `spec.operations`). Each value is the list of the rows that the operation shows. The table drives three things: the validator of `operation`, the options of the Operation `<select>`, and the show and hide of the rows. The template builds the options in `oneditprepare`, so the `<select>` is empty in the HTML. Add an operation in two places only: `spec.operations` and `OPERATIONS`. The kit check (below) finds a mismatch.
+- Use one class for each row, for example `aws3-sts-resource` for the row `resource`. Keep the script in a function, so that its variables are not global.
+- The saved `operation` stays selected when the dialog opens. If the saved value is not in the table, no option is selected. The validator then shows the error in the open dialog.
 - Make a validator for an option only when the selected operation uses the option. The runtime does the same. A hidden row must not block a deploy.
 - Write each validator for the saved state. Use the open dialog only when it is open, because its controls can differ from `this` until the user saves.
 - For a checkbox, set it with `prop("checked", this.option === true)`. Node-RED checks a checkbox for each saved value that is not empty, also for the string `"false"`.
@@ -136,26 +150,92 @@ Give each node `z` with the id of the tab. Do not give the configuration node a 
 
 ## Test the package
 
-Use a real Node-RED and a real service. Do not mock the core package.
+Use a real Node-RED and a real service. Do not mock the core package. The test kit of the core package does the work that manual steps did before.
 
-1. Run `npm pack` in your package and in the core package. Each command makes a `.tgz` file.
-2. Make a temporary directory outside every repository. Install Node-RED in it. Node-RED scans all `node_modules` directories above its own install. Inside a repository, it can load packages that you did not install.
-3. Make a second temporary directory for the user directory. Put a `package.json` in it.
-4. If the core package is not in a registry, add this entry to that `package.json`: `"overrides": { "@pauldeng/node-red-contrib-aws": "file:/path/to/core.tgz" }`.
-5. Run `npm install` in the user directory with the path of your tarball. Do not use `--legacy-peer-deps`. Npm installs the core peer.
-6. For a local service, set the environment variables `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to any non-empty value. Then start Node-RED with `red.js -u <user directory>`.
-7. Open `/nodes` with the header `Accept: application/json`. Make sure that your type and `aws3-config` are in the list and that the module has no `err`. Open `/nodes` with the header `Accept: text/html`. Make sure that it has `data-template-name="aws3-config"`.
-8. Deploy a flow with an Inject node, your node, and a Debug node. Set the `aws3-config` fields: `region`, and `endpoint` for a local service (for example LocalStack).
-9. Send a message. Make sure that the Debug node shows the correct `msg.payload`.
-10. Send a message that fails. Make sure that a Catch node gets `msg.error.code`.
-11. Open the editor. Save the node. Open it again. Make sure that the values remain. Check each validator for the saved state and for the open dialog.
+Add these `devDependencies` and a `test` script to `package.json`:
 
-Run `npm ls @aws-sdk/core` in the user directory. The result must show one version.
+```json
+{
+  "scripts": { "test": "node --test" },
+  "devDependencies": {
+    "@pauldeng/node-red-contrib-aws": "^0.1.0",
+    "node-red": "5.0.10"
+  }
+}
+```
+
+The kit is the subpath `@pauldeng/node-red-contrib-aws/test-kit`. It has these functions:
+
+- `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that the core properties (`name`, `aws`, `operation`, `timeout`) and each `fields` property are in `defaults`. A relative path is relative to the current directory.
+- `loadEditorDef(htmlFile, $)`: runs the editor script with a fake `RED` and returns the node definition. `$` is an optional fake jQuery. Use it to test your own validators and `oneditprepare`.
+- `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns the helpers `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
+- `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Pass what the child process needs in `env` of `startNodeRed`.
+
+This is a complete test file, `test/sts.test.js`. It uses only the kit. It checks the editor and the runtime part, then deploys the example flow, sends a message, and checks `msg.payload`:
+
+```js
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
+const path = require("node:path");
+const { checkService, startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
+
+const root = path.join(__dirname, "..");
+
+test("the editor part and the runtime part agree", () => {
+  const { type } = checkService({
+    nodeFile: path.join(root, "nodes/aws3-sts.js"),
+    htmlFile: path.join(root, "nodes/aws3-sts.html"),
+  });
+  assert.equal(type, "aws3-sts");
+});
+
+// The service is LocalStack or another local endpoint. Set AWS_ENDPOINT_URL to run this test.
+const endpoint = process.env.AWS_ENDPOINT_URL;
+test(
+  "getCallerIdentity returns the caller identity",
+  { skip: !endpoint && "AWS_ENDPOINT_URL is not set" },
+  async () => {
+    const nr = await startNodeRed({
+      packageDir: root,
+      env: { AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test" },
+    });
+    try {
+      const flow = JSON.parse(await readFile(path.join(root, "examples/getCallerIdentity.json"), "utf8"));
+      Object.assign(
+        flow.find((n) => n.type === "aws3-config"),
+        { region: process.env.AWS_REGION ?? "us-east-1", endpoint },
+      );
+      await nr.deploy(flow);
+      const seen = nr.waitForDebug((d) => d.id === "sts-debug"); // wait before inject
+      await nr.inject("sts-inject");
+      const { msg } = await seen;
+      assert.match(msg.Account, /^\d{12}$/);
+      assert.equal(msg.$metadata, undefined);
+    } finally {
+      await nr.stop();
+    }
+  },
+);
+```
+
+Write more runtime tests. Send a message that fails and check `msg.error.code`. For a local service, give any non-empty value for `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `env`, and set `endpoint` of `aws3-config`. Use LocalStack or a test account.
+
+The kit does not test the tarball. Do that in "Publish the package".
 
 ## Publish the package
 
 1. Run `npm pack --dry-run`. Make sure that the list has only the files that the package needs. It must not have tests or local files.
-2. Install the tarball in a clean Node-RED as in "Test the package". Deploy an example flow.
+2. Install the tarball in a clean Node-RED:
+   1. Run `npm pack` in your package and in the core package. Each command makes a `.tgz` file.
+   2. Make a temporary directory outside every repository. Install Node-RED in it. Node-RED scans all `node_modules` directories above its own install. Inside a repository, it can load packages that you did not install.
+   3. Make a second temporary directory for the user directory. Put a `package.json` in it. If the core package is not in a registry, add this entry: `"overrides": { "@pauldeng/node-red-contrib-aws": "file:/path/to/core.tgz" }`.
+   4. Run `npm install` in the user directory with the path of your tarball. Do not use `--legacy-peer-deps`. Npm installs the core peer.
+   5. Start Node-RED with `red.js -u <user directory>`. Open `/nodes` with the header `Accept: application/json`. Make sure that your type and `aws3-config` are in the list and that the module has no `err`. Open `/nodes` with the header `Accept: text/html`. Make sure that it has `data-template-name="aws3-config"`.
+   6. Deploy the example flow. Make sure that the Debug node shows the correct `msg.payload`.
+   7. Open the editor. Save the node. Open it again. Make sure that the values remain.
+   8. Run `npm ls @aws-sdk/core`. If the SDK version differs from the core package, more than one version is expected.
 3. Update `CHANGELOG.md`. Set the version. Make sure that the npm registry does not contain this name and version.
 4. Run `npm publish --access public` for a scoped package.
 5. Install the published package in a clean user directory. Restart Node-RED. Deploy an example flow.
@@ -165,6 +245,6 @@ A user installs the package with the Palette Manager or with `npm install` in th
 ## Limits
 
 - After a Palette Manager install or removal, the user must restart Node-RED.
-- The core package does not check that its version fits your package.
-- If your SDK version differs from the version of the core package, the install can hold more than one copy of `@aws-sdk/core`.
+- The caret range `^0.1.0` of the peer dependency follows the version of the core package. While the core package is below 1.0.0, a new minor version needs a new release of your package. `apiVersion` tells the user to update the core package when your package needs a newer API.
+- If your SDK version differs from the version of the core package, the install holds more than one copy of `@aws-sdk/core`. This costs install size only.
 - The core package has no editor API. Copy the template.

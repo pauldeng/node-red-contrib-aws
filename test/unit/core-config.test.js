@@ -109,6 +109,7 @@ const okConfig = { client: () => ({ send: async () => ({ $metadata: {}, Item: 1 
 class Cmd {}
 const spec = {
   type: "aws3-test",
+  client: class {},
   operations: {
     ok: { command: Cmd },
     bad: {

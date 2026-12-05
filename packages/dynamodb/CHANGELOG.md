@@ -4,6 +4,7 @@
 
 This package has the `aws3-dynamodb` node with ten operations.
 
+- The peer dependency on the core package is `^0.1.0`. The editor builds the Operation select and the rows from one `OPERATIONS` table. The saved properties and the behavior do not change.
 - The node icon is the Amazon DynamoDB icon of the AWS Architecture Icons.
 - Added the `aws3-dynamodb` node. It uses the DynamoDB document client.
 - Added the `get` operation to read one item.

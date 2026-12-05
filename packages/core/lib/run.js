@@ -11,7 +11,48 @@ const timedOut = (err, entry) =>
     ? new AwsNodeError("TIMEOUT", "Operation timed out", types.isNativeError(err) ? { cause: err } : undefined)
     : null;
 
+const API_VERSION = 1;
+const isFn = (v) => typeof v === "function";
+
+// Author errors: thrown at registration (a TypeError that names the bad key), never latched on a node.
+function checkSpec(spec) {
+  const bad = (key, rule) => {
+    throw new TypeError(`registerService: ${key} ${rule}`);
+  };
+  if (!isPlainObject(spec)) bad("spec", "must be an object");
+  const { apiVersion, type, operations } = spec;
+  if (apiVersion !== undefined) {
+    if (!Number.isInteger(apiVersion) || apiVersion < 1) bad("apiVersion", "must be an integer of 1 or more");
+    if (apiVersion > API_VERSION) {
+      bad(
+        "apiVersion",
+        `is ${apiVersion}, but this core package supports up to ${API_VERSION}: update the core package`,
+      );
+    }
+  }
+  if (typeof type !== "string" || type === "") bad("type", "must be a non-empty string");
+  if (!isFn(spec.client)) bad("client", "must be a function (an AWS SDK client class)");
+  if (spec.wrapClient !== undefined && !isFn(spec.wrapClient)) bad("wrapClient", "must be a function");
+  if (!isPlainObject(operations) || Object.keys(operations).length === 0) {
+    bad("operations", "must be an object with at least one operation");
+  }
+  for (const [name, op] of Object.entries(operations)) {
+    const at = `operations.${name}`;
+    if (!isPlainObject(op)) bad(at, "must be an object");
+    if ((op.command === undefined) === (op.run === undefined) || !isFn(op.command ?? op.run))
+      bad(at, "needs exactly one of command or run, and it must be a function");
+    const { fields } = op;
+    if (fields !== undefined) {
+      if (!isPlainObject(fields) || Object.values(fields).some((v) => typeof v !== "string" || v === "")) {
+        bad(`${at}.fields`, "must be an object of non-empty strings");
+      }
+    }
+    if (op.validate !== undefined && !isFn(op.validate)) bad(`${at}.validate`, "must be a function");
+  }
+}
+
 function registerService(RED, spec) {
+  checkSpec(spec);
   function ServiceNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -31,10 +72,6 @@ function registerService(RED, spec) {
         throw new AwsNodeError("INVALID_CONFIG", "Unknown operation");
       }
       op = spec.operations[config.operation];
-      // An operation is exactly one of { command } or { run }, and each is a function.
-      if ((typeof op.command === "function") === (typeof op.run === "function")) {
-        throw new AwsNodeError("INVALID_CONFIG", "Operation needs exactly one of command or run");
-      }
       deadlineMs = parseNumber(config.timeout, { name: "timeout", min: 1, max: 900, def: 30 }) * 1000;
       op.validate?.(config);
     } catch (err) {
@@ -122,7 +159,8 @@ function registerService(RED, spec) {
       }
     });
   }
+  Object.defineProperty(ServiceNode, "spec", { value: spec }); // read by the test kit
   RED.nodes.registerType(spec.type, ServiceNode);
 }
 
-module.exports = { registerService };
+module.exports = { registerService, API_VERSION };

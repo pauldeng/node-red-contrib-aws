@@ -2,9 +2,8 @@
 // Pure logic of aws3-secrets-manager: the value extractor and the editor validators (against the runtime rule).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const vm = require("node:vm");
-const { readFileSync } = require("node:fs");
 const path = require("node:path");
+const { loadEditorDef } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { extractValue, validateConfig } = require("../../packages/secrets-manager/nodes/aws3-secrets-manager");
 const { parseNumber } = require("../../packages/core/lib/validate");
 
@@ -43,16 +42,8 @@ test("PARSE_ERROR carries no secret text in message, cause or own properties", (
 });
 
 // Editor validators run from the HTML with a fake RED and $; the open dialog is a select that holds the operation.
-function loadDef(dollar) {
-  const html = readFileSync(
-    path.join(__dirname, "../../packages/secrets-manager/nodes/aws3-secrets-manager.html"),
-    "utf8",
-  );
-  const code = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)[1];
-  let def;
-  vm.runInNewContext(code, { $: dollar, RED: { nodes: { registerType: (_t, d) => (def = d) } } });
-  return def;
-}
+const loadDef = (dollar) =>
+  loadEditorDef(path.join(__dirname, "../../packages/secrets-manager/nodes/aws3-secrets-manager.html"), dollar);
 const runtimeAccepts = (fn) => {
   try {
     fn();
@@ -104,8 +95,19 @@ test("editor timeout validator follows parseNumber; operation is a known operati
     ["get", false],
     ["", false],
     [undefined, false],
+    ["toString", false],
+    ["constructor", false],
+    ["__proto__", false],
   ]) {
     assert.equal(defaults.operation.validate(value), ok, `operation=${JSON.stringify(value)}`);
+  }
+});
+
+test("the validators do not throw for a saved operation that is a key of Object.prototype", () => {
+  const { defaults } = loadDef(() => ({ length: 0 }));
+  for (const operation of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(defaults.output.validate.call({ operation }, "bogus"), true, operation);
+    assert.equal(defaults.parseJson.validate.call({ operation, output: "value" }, "true"), true, operation);
   }
 });
 
@@ -158,20 +160,21 @@ test("editor parseJson validator accepts what validateConfig accepts (saved stat
 
 // oneditprepare with a fake jQuery that knows the three elements and the parse row.
 function prepare(saved, { operation = "getSecretValue", output }) {
-  const state = { operation, output, parseShown: undefined, parseChecked: undefined, handlers: [] };
+  const state = { operation, output, options: [], parseShown: undefined, parseChecked: undefined, handlers: [] };
   const element = (key) => ({
     length: 1,
     val: (v) => (v === undefined ? state[key] : void (state[key] = v)),
     on: (_event, fn) => state.handlers.push(fn),
+    append: (option) => state.options.push(option),
   });
   const $ = (sel) => {
     if (sel === "#node-input-operation") return element("operation");
     if (sel === "#node-input-output") return element("output");
     if (sel === "#node-input-parseJson") return { prop: (_name, v) => (state.parseChecked = v) };
     if (sel === ".aws3-sm-parse") return { toggle: (show) => (state.parseShown = show) };
-    return { each: () => {} }; // .aws3-sm-row: no rows in this fake
+    return { toggle: () => {} }; // the other rows and the option element
   };
-  loadDef($).oneditprepare.call(saved);
+  loadDef($).oneditprepare.call({ operation: "getSecretValue", ...saved });
   return state;
 }
 
@@ -185,6 +188,9 @@ test("editor: a saved empty output shows value, and Parse JSON shows only for th
   const response = prepare({ output: "response" }, { output: "response" });
   assert.equal(response.output, "response");
   assert.equal(response.parseShown, false);
+  for (const saved of [undefined, null, 5, ["getSecretValue"]]) {
+    assert.equal(prepare({ operation: saved }, { output: "value" }).operation, "", `saved ${saved}: no option`);
+  }
   // A saved value that is not valid is not hidden by a backfill.
   assert.equal(prepare({ output: "bogus" }, { output: null }).output, null);
   // The handlers follow the selects.

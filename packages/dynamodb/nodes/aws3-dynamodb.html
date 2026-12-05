@@ -1,90 +1,104 @@
 <script type="text/javascript">
-  RED.nodes.registerType("aws3-dynamodb", {
-    category: "AWS",
-    color: "#C7D7F0",
-    defaults: {
-      name: { value: "" },
-      aws: { type: "aws3-config", required: true },
-      operation: {
-        value: "get",
-        validate: function (v) {
-          return (
-            [
-              "get",
-              "put",
-              "update",
-              "delete",
-              "query",
-              "scan",
-              "batchGet",
-              "batchWrite",
-              "transactGet",
-              "transactWrite",
-            ].indexOf(v) !== -1
-          );
+  (function () {
+    // The one table for the operation validator, the Operation select and the rows. Operation -> the rows it shows.
+    var OPERATIONS = {
+      get: ["table"],
+      put: ["table"],
+      update: ["table"],
+      delete: ["table"],
+      query: ["table", "allpages", "maxpages"],
+      scan: ["table", "allpages", "maxpages"],
+      batchGet: [],
+      batchWrite: [],
+      transactGet: [],
+      transactWrite: [],
+    };
+    var ROWS = Array.from(new Set(Object.values(OPERATIONS).flat()));
+    var known = function (op) {
+      return typeof op === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, op);
+    };
+    var shows = function (op, row) {
+      return known(op) && OPERATIONS[op].indexOf(row) !== -1;
+    };
+    RED.nodes.registerType("aws3-dynamodb", {
+      category: "AWS",
+      color: "#C7D7F0",
+      defaults: {
+        name: { value: "" },
+        aws: { type: "aws3-config", required: true },
+        operation: {
+          value: "get",
+          validate: known,
+        },
+        table: { value: "" },
+        allPages: {
+          value: false,
+          validate: function (v) {
+            // Same rule as allPagesOf in packages/dynamodb/nodes/aws3-dynamodb.js: absent, true or false. The runtime
+            // checks it only for query and scan. The open dialog wins.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            if (!shows(op, "allpages")) return true;
+            return v === undefined || typeof v === "boolean";
+          },
+        },
+        maxPages: {
+          value: 10,
+          validate: function (v) {
+            // Same rule as parseNumber in packages/core/lib/validate.js (integer 1-1000). The runtime checks it
+            // only for query and scan with allPages, so the hidden row never blocks a deploy. The open dialog wins.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            var all = $("#node-input-allPages").length ? $("#node-input-allPages").prop("checked") : this.allPages;
+            if (!shows(op, "maxpages") || all !== true) return true;
+            if (v === undefined || v === null || v === "") return true;
+            if (typeof v !== "number" && typeof v !== "string") return false;
+            var n = Number(String(v).trim());
+            return String(v).trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 1000;
+          },
+        },
+        timeout: {
+          value: 30,
+          validate: function (v) {
+            // Same rule as parseNumber in packages/core/lib/validate.js: absent -> default, number or numeric string.
+            if (v === undefined || v === null || v === "") return true;
+            if (typeof v !== "number" && typeof v !== "string") return false;
+            const n = Number(String(v).trim());
+            return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+          },
         },
       },
-      table: { value: "" },
-      allPages: {
-        value: false,
-        validate: function (v) {
-          // Same rule as allPagesOf in packages/dynamodb/nodes/aws3-dynamodb.js: absent, true or false. The runtime
-          // checks it only for query and scan. The open dialog wins.
-          var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
-          if (op !== "query" && op !== "scan") return true;
-          return v === undefined || typeof v === "boolean";
-        },
+      paletteLabel: "dynamodb",
+      inputs: 1,
+      outputs: 1,
+      inputLabels: "request",
+      outputLabels: "response",
+      icon: "aws3-dynamodb.svg",
+      label: function () {
+        return this.name || (this.operation ? "dynamodb " + this.operation : "dynamodb");
       },
-      maxPages: {
-        value: 10,
-        validate: function (v) {
-          // Same rule as parseNumber in packages/core/lib/validate.js (integer 1-1000). The runtime checks it
-          // only for query and scan with allPages, so the hidden row never blocks a deploy. The open dialog wins.
-          var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
-          var all = $("#node-input-allPages").length ? $("#node-input-allPages").prop("checked") : this.allPages;
-          if ((op !== "query" && op !== "scan") || all !== true) return true;
-          if (v === undefined || v === null || v === "") return true;
-          if (typeof v !== "number" && typeof v !== "string") return false;
-          var n = Number(String(v).trim());
-          return String(v).trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 1000;
-        },
+      oneditprepare: function () {
+        // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only the
+        // boolean true is on.
+        $("#node-input-allPages").prop("checked", this.allPages === true);
+        var select = $("#node-input-operation");
+        Object.keys(OPERATIONS).forEach(function (op) {
+          select.append($("<option>", { value: op, text: op }));
+        });
+        // A missing or unknown saved value selects no option, so the open dialog shows the validator error.
+        select.val(typeof this.operation === "string" ? this.operation : "");
+        function update() {
+          var op = select.val();
+          ROWS.forEach(function (row) {
+            $(".aws3-dynamodb-" + row).toggle(
+              shows(op, row) && (row !== "maxpages" || $("#node-input-allPages").prop("checked")),
+            );
+          });
+        }
+        select.on("change", update);
+        $("#node-input-allPages").on("change", update);
+        update();
       },
-      timeout: {
-        value: 30,
-        validate: function (v) {
-          // Same rule as parseNumber in packages/core/lib/validate.js: absent -> default, number or numeric string.
-          if (v === undefined || v === null || v === "") return true;
-          if (typeof v !== "number" && typeof v !== "string") return false;
-          const n = Number(String(v).trim());
-          return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
-        },
-      },
-    },
-    paletteLabel: "dynamodb",
-    inputs: 1,
-    outputs: 1,
-    inputLabels: "request",
-    outputLabels: "response",
-    icon: "aws3-dynamodb.svg",
-    label: function () {
-      return this.name || (this.operation ? "dynamodb " + this.operation : "dynamodb");
-    },
-    oneditprepare: function () {
-      // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only the
-      // boolean true is on.
-      $("#node-input-allPages").prop("checked", this.allPages === true);
-      function update() {
-        var op = $("#node-input-operation").val();
-        $(".aws3-dynamodb-table").toggle(["get", "put", "update", "delete", "query", "scan"].indexOf(op) !== -1);
-        var paged = op === "query" || op === "scan";
-        $(".aws3-dynamodb-allpages").toggle(paged);
-        $(".aws3-dynamodb-maxpages").toggle(paged && $("#node-input-allPages").prop("checked"));
-      }
-      $("#node-input-operation").on("change", update);
-      $("#node-input-allPages").on("change", update);
-      update();
-    },
-  });
+    });
+  })();
 </script>
 
 <script type="text/html" data-template-name="aws3-dynamodb">
@@ -94,18 +108,7 @@
   </div>
   <div class="form-row">
     <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-    <select id="node-input-operation">
-      <option value="get">get</option>
-      <option value="put">put</option>
-      <option value="update">update</option>
-      <option value="delete">delete</option>
-      <option value="query">query</option>
-      <option value="scan">scan</option>
-      <option value="batchGet">batchGet</option>
-      <option value="batchWrite">batchWrite</option>
-      <option value="transactGet">transactGet</option>
-      <option value="transactWrite">transactWrite</option>
-    </select>
+    <select id="node-input-operation"></select>
   </div>
   <div class="form-row aws3-dynamodb-table">
     <label for="node-input-table"><i class="fa fa-table"></i> Table</label>

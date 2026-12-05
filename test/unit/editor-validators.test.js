@@ -2,19 +2,11 @@
 // Editor validators (HTML) against the runtime rules (lib/validate.js): one case table, both implementations.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const vm = require("node:vm");
-const { readFileSync } = require("node:fs");
 const path = require("node:path");
+const { loadEditorDef } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { resolveSettings } = require("../../packages/core/lib/validate");
 
-// Runs the editor <script type="text/javascript"> of an HTML file with a fake RED and returns its node definition.
-function loadDef(file, dollar = () => ({})) {
-  const html = readFileSync(path.join(__dirname, "../../packages", file), "utf8");
-  const code = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)[1];
-  let def;
-  vm.runInNewContext(code, { URL, $: dollar, RED: { nodes: { registerType: (_t, d) => (def = d) } } });
-  return def;
-}
+const loadDef = (file, dollar) => loadEditorDef(path.join(__dirname, "../../packages", file), dollar);
 const runtimeAccepts = (fn) => {
   try {
     fn();
@@ -58,6 +50,16 @@ test("aws3-config editor validators accept and reject what resolveSettings does"
       assert.equal(defaults[prop].validate(value), runtime, `${prop}=${JSON.stringify(value)}`);
     }
   }
+});
+
+test("the service template: the validators do not throw for an operation that is a key of Object.prototype", () => {
+  const { defaults } = loadEditorDef(path.join(__dirname, "../../packages/core/templates/service-node.html"));
+  for (const operation of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(defaults.operation.validate(operation), false, operation);
+    assert.equal(defaults.verbose.validate.call({ operation }, "yes"), true, operation);
+  }
+  assert.equal(defaults.verbose.validate.call({ operation: "describe" }, "yes"), false);
+  assert.equal(defaults.verbose.validate.call({ operation: "remove" }, "yes"), true);
 });
 
 test("aws3-config oneditprepare backfills credMode chain for an imported flow", () => {

@@ -9,7 +9,7 @@ const http = require("node:http");
 const { once } = require("node:events");
 const { GetItemCommand } = require("@aws-sdk/client-dynamodb");
 const { DynamoDBDocumentClient, PutCommand } = require("@aws-sdk/lib-dynamodb");
-const { startNodeRed } = require("../helpers/node-red");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const stack = new AsyncDisposableStack();

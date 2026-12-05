@@ -2,7 +2,7 @@
 // T2 smoke: the harness deploys a core-only flow and delivers a message. Needs no AWS.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const { startNodeRed } = require("../helpers/node-red");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 let nr;
 before(async () => {
