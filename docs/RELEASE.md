@@ -103,7 +103,7 @@ Do this for each of the three packages. On npmjs.com, open the package, then Set
    ```
 
 6. Owner: approve the `release` environment in the run of the workflow Release.
-7. The workflow accepts only a tag of the form `vX.Y.Z`, without a prerelease part. It checks that the tag equals the version of all three packages. This check is the first step after the setup of Node.js. Then the workflow runs the CI gates, including the editor tests. Only one release run is active at a time. Then it publishes core, dynamodb, and secrets-manager with provenance.
+7. The workflow accepts only a tag of the form `vX.Y.Z`. It checks that the tag equals the version of all three packages. Then it runs the gates: lint, format check, check, unit tests, `npm audit --omit=dev`, `npm pack --dry-run` for each package, runtime tests, and editor tests. It does not run `test:release` or `test:real`. Then it publishes core, dynamodb, and secrets-manager with provenance. Only one release run is active at a time.
 8. Check `npm view <package> version` for the three packages. Check that each npm page shows the provenance.
 
 ## 7. Node-RED Flow Library (Owner)
@@ -118,9 +118,8 @@ For a later version, use the refresh link on the page of the package in the Flow
 
 ## 8. After a failed publish
 
-The Publish step skips a package when `name@version` is on the registry. A re-run publishes only the missing packages.
+The Publish step skips a package when `name@version` is on the registry. A re-run publishes only the missing packages. Until then, the three packages do not have the same version on the registry.
 
 1. Read the log of the failed run. Fix the cause. Examples: the trusted publisher is not configured, or the approval timed out.
 2. If the fix needs no code change, re-run the failed workflow run.
 3. If the fix needs a code change, do not move the tag. npm never accepts a version again. Publish a new patch version for all three packages. Use a new tag.
-4. If only one service package is missing, the packages do not have the same version on the registry until you publish it. Publish it with the re-run.

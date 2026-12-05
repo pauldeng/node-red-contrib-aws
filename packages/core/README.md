@@ -14,9 +14,9 @@ npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamo
 
 Then restart Node-RED. If you use the Palette Manager, restart Node-RED after each install. The service node cannot select a configuration node before the restart.
 
-## The aws3-configuration node
+## The aws3-config node
 
-The node stores the region, an optional endpoint, the credentials, and the retry settings. All `aws3-*` nodes that select it share its AWS clients.
+The node stores the region, an optional endpoint, the credentials, and the retry settings. All `aws3-*` nodes that select it use its AWS clients. They share one client for each AWS service. A node with its own credentials (Credentials is a named profile or access keys) gets a separate client.
 
 - **Region:** Necessary.
 - **Endpoint:** Optional. An http or https URL, for example a LocalStack URL.

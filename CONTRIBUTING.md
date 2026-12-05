@@ -2,7 +2,7 @@
 
 ## Setup
 
-1. Install [mise](https://mise.jdx.dev). `mise.toml` sets the Node.js version (24 or newer).
+1. Install [mise](https://mise.jdx.dev). `mise.toml` pins the Node.js version. The minimum is 24.
 2. Install from the lockfile: `mise exec -- npm ci`.
 3. For the runtime tests, set up LocalStack. Read "Local setup (LocalStack)" in [Testing](docs/TESTING.md).
 
@@ -11,6 +11,7 @@
 - `npm run check`: package sanity, editor contract, and async style.
 - `npm test`: the checks, the unit tests, and the runtime tests against LocalStack in Docker. Set `LOCALSTACK_AUTH_TOKEN` first.
 - `npm run test:unit` and `npm run test:runtime`: one tier.
+- `npm run test:coverage`: the unit and runtime tiers with coverage of `packages/`.
 - `npm run test:e2e`: editor behavior in Chromium.
 - `npm run test:release`: the `npm pack` tarballs in a clean Node-RED install.
 - `MISE_ENV=aws-real mise exec -- npm run test:real`: the runtime tests against real AWS. Run this from your own PC only.
@@ -35,11 +36,11 @@ A change to a contract is a breaking change. Describe it in the CHANGELOG.
 
 ## Documentation style
 
-Write docs in ASD-STE100 Simplified Technical English. Use short sentences, active voice, and one instruction in each sentence. Use the same word for the same thing.
+Write docs in ASD-STE100 Simplified Technical English. Use short sentences and the active voice. Use the same word for the same thing.
 
 ## Add a service package
 
-- In this repository: add a directory in `packages/` and build it only on the public core API. Follow [Service package guide](docs/SERVICE_PACKAGE.md). Add tests, examples, and help text. Add the package to the release workflow, to Dependabot checks if needed, and to [Release](docs/RELEASE.md).
+- In this repository: add a directory in `packages/` and build it only on the public core API. Follow [Service package guide](docs/SERVICE_PACKAGE.md). Add tests, examples, and help text. Add the package to `workspaces` in the root `package.json`, to the package lists in `.github/workflows/release.yml`, and to [Release](docs/RELEASE.md).
 - In your own repository: follow the same guide. You do not need our approval. You can ask us to link your package in the README.
 
 ## Pull requests

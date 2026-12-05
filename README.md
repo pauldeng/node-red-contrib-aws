@@ -34,43 +34,54 @@ You can also use the Palette Manager. Install the core package and the service p
 
 If an operation fails, the Error Debug node shows `msg.error.code`.
 
-## Credentials
+## Credentials of the aws3-config node
 
 The `aws3-config` node has three credential modes:
 
-- **Default provider chain:** The node reads the credentials in the same way as the AWS SDK. The sources are environment variables, the SSO token cache, and a web identity token. They also include `~/.aws/credentials`, `~/.aws/config`, and an ECS or EC2 role. Set `AWS_PROFILE` to select a profile. This mode is the default.
+- **Default provider chain:** The node reads the credentials in the same way as the AWS SDK. The sources are environment variables, the SSO token cache, a web identity token, `~/.aws/credentials`, `~/.aws/config`, and an ECS or EC2 role. Set `AWS_PROFILE` to select a profile. This mode is the default.
 - **Named profile:** You enter the name of a profile. The node reads this profile from `~/.aws/credentials` and `~/.aws/config`.
 - **Access keys:** You enter an access key ID, a secret key, and an optional session token. Node-RED stores them as credentials.
 
 In each mode, you can enter a Role ARN. The node then uses the credentials of the mode to assume this role. The External ID and the Session name are optional.
 
-The node also has the settings Max attempts (1 to 10, default 3) and Retry mode (`standard` or `adaptive`). Every AWS client of the node uses them.
+The settings Max attempts (1 to 10, default 3) and Retry mode (`standard` or `adaptive`) apply to every AWS client of the node.
 
 The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. Node-RED replaces it with the environment variable `NAME` when you deploy. If the variable is not set, the nodes show `INVALID_CONFIG`.
 
-The button Test connection in the dialog checks the values that are in the dialog, also if you did not save them. It calls `GetCallerIdentity` and shows the account and the ARN, or an error code.
+The button Test connection checks the values in the dialog, also if you did not save them. It calls `GetCallerIdentity` and shows the account and the ARN, or an error code.
 
 Do not put a secret in a flow. Node-RED does not export the access keys with the flow. After you import a flow, enter the keys again.
 
 To use a local endpoint (for example LocalStack), enter its URL in the Endpoint field. A local endpoint still needs credentials. Set any non-empty values.
 
+## Settings of every service node
+
+Each service node has these settings in addition to its operation fields:
+
+- **Read from, Write to:** The `msg` properties for the input and the result. The default is `payload` for both. The node reads and writes only plain objects and arrays, not getters, setters, or class instances. A message that does not fit fails with `INVALID_INPUT`.
+- **Concurrency, Queue limit:** The node runs up to 10 messages at the same time (1 to 1000). More messages wait in a queue of up to 1000 messages (0 to 100000). The output order can differ from the input order. If the queue is full, the message fails with `QUEUE_FULL`.
+- **Override:** By default, a node that has a resource value (for example Table or Secret) rejects a message that names another resource. The message fails with `INVALID_INPUT`. Turn on Override to let the message win.
+- **Credentials:** The default is `From the AWS node`. You can give the node a named profile or access keys. The region, the endpoint, the retry settings, and the role still come from the `aws3-config` node.
+- **Timeout:** The time limit for one message, in seconds (1 to 900, default 30). It starts when the message leaves the queue.
+
 ## Messages and errors
 
-The node sends `msg.payload` to AWS. `msg.payload` must be a plain object with the keys of the AWS API (a missing or `null` value becomes `{}`). The result is in `msg.payload` of the output message.
+The node sends the input property (`msg.payload` by default) to AWS. It must be a plain object with the keys of the AWS API (a missing or `null` value becomes `{}`). The result goes to the output property of the message.
 
 If a message fails, the node calls `done(err)`. A Catch node receives the error code in `msg.error.code`.
 
-| Code              | Meaning                                                                        |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `NO_CONFIG`       | The node has no `aws3-config` node, or the configuration node is closed.       |
-| `INVALID_CONFIG`  | The configuration of the node is not valid.                                    |
-| `INVALID_INPUT`   | `msg.payload` is not a plain object.                                           |
-| `TIMEOUT`         | The operation was not complete before the time limit.                          |
-| `PAGE_LIMIT`      | A DynamoDB query or scan has more pages than Max pages.                        |
-| `PARSE_ERROR`     | With Output `value` and Parse JSON on, the secret is binary or not valid JSON. |
-| AWS error name    | AWS rejected the request, for example `ResourceNotFoundException`.             |
-| System error code | A network error occurred, for example `ECONNREFUSED`.                          |
-| `AWS_ERROR`       | Any other failure without a code.                                              |
+| Code              | Meaning                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `NO_CONFIG`       | The node has no `aws3-config` node, or the configuration node is closed.                                                  |
+| `INVALID_CONFIG`  | The configuration of the node is not valid.                                                                               |
+| `INVALID_INPUT`   | The input is not a plain object, the message has another resource (Override is off), or the node cannot write the result. |
+| `QUEUE_FULL`      | The queue has the number of messages of Queue limit.                                                                      |
+| `TIMEOUT`         | The operation was not complete before the time limit.                                                                     |
+| `PAGE_LIMIT`      | A DynamoDB query or scan has more pages than Max pages.                                                                   |
+| `PARSE_ERROR`     | With Output `value` and Parse JSON on, the secret is binary or not valid JSON.                                            |
+| AWS error name    | AWS rejected the request, for example `ResourceNotFoundException`.                                                        |
+| System error code | A network error occurred, for example `ECONNREFUSED`.                                                                     |
+| `AWS_ERROR`       | Any other failure without a code.                                                                                         |
 
 For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 

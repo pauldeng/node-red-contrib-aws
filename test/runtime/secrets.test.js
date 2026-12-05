@@ -33,6 +33,10 @@ async function startStub() {
     } else if (id === "malformed") {
       res.writeHead(200, { "content-type": "application/x-amz-json-1.1" });
       res.end(`{"SecretString":"${SENTINEL}`);
+    } else if (id === "badjson") {
+      // A successful answer whose secret text is not JSON
+      res.writeHead(200, { "content-type": "application/x-amz-json-1.1" });
+      res.end(JSON.stringify({ SecretString: `{"a": ${SENTINEL}` }));
     } else if (id === "errbody") {
       res.writeHead(400, { "content-type": "application/x-amz-json-1.1", "x-amzn-requestid": "req-stub-1" });
       res.end(JSON.stringify({ __type: "InvalidRequestException", message: `bad ${SENTINEL}` }));
@@ -75,6 +79,7 @@ const stepsFor = (n) => ({
   badOutput: ["getSecretValue", { output: "bogus" }, `{ SecretId: "${n.text}" }`],
   // GetSecretValue failures from the stub: no secret text may reach Catch.
   malformed: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "malformed" }`],
+  badJson: ["getSecretValue", { aws: "cfg2", parseJson: true }, `{ SecretId: "badjson" }`],
   errBody: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errbody" }`],
   errHtml: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errhtml" }`],
   // Secret writes to the stub: the error body echoes the sentinel; no secret text may reach msg.error.
@@ -238,6 +243,17 @@ test(
     assert.equal(body.causeName, "InvalidRequestException");
     assert.equal(body.status, 400);
     assert.equal(body.requestId, "req-stub-1");
+  },
+);
+
+test(
+  "a secret that is not valid JSON with Parse JSON on: PARSE_ERROR without cause and without the secret text",
+  stubOnly,
+  async () => {
+    const e = (await step("badJson")).err;
+    assert.equal(e.code, "PARSE_ERROR");
+    assert.equal(e.hasCause, false);
+    assert.ok(!e.dump.includes(SENTINEL), e.dump);
   },
 );
 

@@ -228,6 +228,7 @@ const invalidCases = [
     ["CFGTEST_UNSET"],
     /profile refers to an environment variable that is not set/,
   ],
+  ["table as a number", {}, { table: 5 }, "INVALID_CONFIG", []],
   ["timeout text", {}, { timeout: "soon" }, "INVALID_CONFIG", []],
   ["unknown operation", {}, { operation: "nope" }, "INVALID_CONFIG", []],
   ["operation named like an Object.prototype member", {}, { operation: "toString" }, "INVALID_CONFIG", []],
@@ -394,9 +395,9 @@ test(
       credMode: "keys",
       credentials: { accessKeyId: "AKIACONFIGKEYS", secretAccessKey: "config-secret" },
     };
-    const nodes = (keysTable) => [
+    const nodes = (keysTable, keyId, cfgNode = cfg) => [
       tab,
-      cfg,
+      cfgNode,
       ...["cfg", "keys", "prof"].flatMap((k) => [
         { id: `${k}inj`, type: "inject", z: "tab1", payload: "{}", payloadType: "json", wires: [[`${k}svc`]] },
         {
@@ -409,7 +410,7 @@ test(
           wires: [[`${k}dbg`]],
           ...(k === "keys" && {
             credSource: "keys",
-            credentials: { accessKeyId: "AKIANODEKEYS", secretAccessKey: "node-secret" },
+            credentials: { accessKeyId: keyId, secretAccessKey: "node-secret" },
           }),
           ...(k === "prof" && { credSource: "profile", profile: "nodeprof" }),
         },
@@ -423,16 +424,23 @@ test(
       await seen;
       return akids.slice();
     };
-    await rig.deploy(nodes("t1"));
+    await rig.deploy(nodes("t1", "AKIANODEKEYS"));
     assert.deepEqual(await signer("cfg"), ["AKIACONFIGKEYS"], "credSource config: the keys of the config node");
     assert.deepEqual(await signer("keys"), ["AKIANODEKEYS"], "credSource keys: the keys of the node");
     assert.deepEqual(await signer("prof"), ["AKIANODEPROFILE"], "credSource profile: the profile of the node");
-    // Only the node with keys changes. Its own client is destroyed. The config node and the two other nodes stay.
+    // Only the node with keys changes: its key is new and the config credentials are not sent again (Node-RED restarts
+    // a node whose new definition has credentials). The node must destroy its own client when it closes, and no other
+    // client may be destroyed or created again.
+    const { credentials, ...cfgWithoutCredentials } = cfg;
+    assert.ok(credentials);
     const after = rig.lines.length;
-    await rig.deploy(nodes("t2"), "nodes");
+    await rig.deploy(nodes("t2", "AKIANODEKEYS2", cfgWithoutCredentials), "nodes");
     await rig.waitForLog(/AWS client destroyed: DynamoDBClient/, { after });
-    assert.deepEqual(await signer("keys"), ["AKIANODEKEYS"], "a new client for the new node");
+    assert.deepEqual(await signer("keys"), ["AKIANODEKEYS2"], "a new client with the new key");
     assert.deepEqual(await signer("cfg"), ["AKIACONFIGKEYS"], "the shared client still works");
+    assert.deepEqual(await signer("prof"), ["AKIANODEPROFILE"], "the client of the other node still works");
+    const events = rig.lines.slice(after).flatMap((l) => l.match(/AWS client (created|destroyed)/)?.[1] ?? []);
+    assert.deepEqual(events, ["destroyed", "created"], "one client destroyed and one created, none of the siblings");
   },
 );
 
@@ -536,6 +544,10 @@ test(
       inputBody({ id: "tcDeployed", region: "${CFGTEST_REGION}", credMode: "chain", credentials: undefined }),
     );
     assert.equal(deployed.body.ok, true, JSON.stringify(deployed.body));
+    // Only the mode keys reads the credentials: a stale ${NAME} in an unused key field does not fail the test.
+    const unused = { accessKeyId: "${CFGTEST_UNSET}", secretAccessKey: "b" };
+    const stale = await post(nrChain, inputBody({ id: "tcDeployed", credMode: "chain", credentials: unused }));
+    assert.equal(stale.body.ok, true, JSON.stringify(stale.body));
     await nr.deploy([tab, { id: "tcDeployedBad", type: "aws3-config", region: "us-east-1", endpoint: endpoint() }]);
     for (const ref of ["${CFGTEST_UNSET}", "${CFGTEST_EMPTY}"]) {
       const bad = await post(nr, inputBody({ id: "tcDeployedBad", region: ref }));

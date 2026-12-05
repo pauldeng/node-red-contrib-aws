@@ -185,7 +185,6 @@ test("field fill and lock: the node value fills a missing key; a different messa
     [{}, { TableName: "P" }, "P"],
     [{}, {}, undefined],
     [{ table: null }, { TableName: "P" }, "P"],
-    [{ table: 5 }, { TableName: "P" }, "P"],
   ];
   for (const [config, payload, expected] of cases) {
     const original = { ...payload };
@@ -204,6 +203,54 @@ test("field fill and lock: the node value fills a missing key; a different messa
     }
     assert.deepEqual(payload, original, "caller payload not mutated");
   }
+});
+
+test("a resource field that is set and is not a string is INVALID_CONFIG; no request, the message cannot choose", async () => {
+  let requests = 0;
+  behaviour = async () => (requests++, {});
+  for (const table of [5, 0, false, true, {}, ["T"]]) {
+    const node = make({ aws: "c", operation: "op", table });
+    const { err } = await send(node, { payload: { TableName: "P" } });
+    assert.equal(err.code, "INVALID_CONFIG", JSON.stringify(table));
+    assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "INVALID_CONFIG" });
+  }
+  assert.equal(requests, 0);
+});
+
+test("an input that cannot be read (a getter or a setter on the path or in the input) is INVALID_INPUT before the client is used", async () => {
+  let requests = 0;
+  behaviour = async () => (requests++, {});
+  const throwing = () => {
+    throw new Error("SECRET-boom");
+  };
+  const withAccessor = (target, key, accessor) => Object.defineProperty(target, key, { ...accessor, enumerable: true });
+  const cases = {
+    "a throwing getter on the path": [{ inProp: "req" }, withAccessor({}, "req", { get: throwing })],
+    "a getter on the path that does not throw": [{ inProp: "req" }, withAccessor({}, "req", { get: () => ({}) })],
+    "a getter on a parent": [{ inProp: "a.b" }, { a: withAccessor({}, "b", { get: () => ({}) }) }],
+    "a throwing getter in the input": [{}, { payload: withAccessor({}, "field", { get: throwing }) }],
+    "a getter in the input": [{}, { payload: withAccessor({}, "field", { get: () => 1 }) }],
+    "a setter in the input": [{}, { payload: withAccessor({}, "field", { set() {} }) }],
+    "a string parent": [{ inProp: "a.b" }, { a: "text" }],
+  };
+  for (const [what, [extra, msg]] of Object.entries(cases)) {
+    const { err } = await send(make({ aws: "c", operation: "op", ...extra }), msg);
+    assert.equal(err.code, "INVALID_INPUT", what);
+    assert.ok(!err.message.includes("SECRET") && !err.cause, what);
+  }
+  assert.equal(requests, 0);
+});
+
+test("the debug line logs an outcome code only when it looks like a code; Catch gets the code as it is", async () => {
+  const code = "SENTINEL\nforged line";
+  behaviour = async () => {
+    throw Object.assign(new Error("x"), { code });
+  };
+  const node = make({ aws: "c", operation: "op" });
+  const { err } = await send(node, { payload: {} });
+  assert.equal(err.code, code);
+  assert.match(node.logs.at(-1), /^op ERROR \d+ ms, queued \d+ ms$/);
+  assert.ok(node.logs.every((l) => !l.includes("SENTINEL")));
 });
 
 test("inProp and outProp: the input and the result use a msg property path", async () => {

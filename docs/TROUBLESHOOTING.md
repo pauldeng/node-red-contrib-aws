@@ -73,6 +73,7 @@ If the message of the browser is "The request failed (HTTP 401)", you are not lo
 **Typical causes:**
 
 - The input property (default `msg.payload`) is not a plain object. An Inject node sends a number (a timestamp) by default. The input can also be a string, a Boolean, an array, a Buffer, a Date, a Map, a Set, or a class instance.
+- The input or the output path has a getter, a setter, a class instance, a typed array, or a value that is not an object. The node follows only own data properties of plain objects and arrays. The node cannot write the result to a frozen or sealed object. The error message names the path.
 - The message has a resource (for example `TableName` or `SecretId`) that is not the value in the node. The resource lock is on, because the field Override is off (the default). The error message names the key, but not the value.
 
 **Action:**

@@ -45,7 +45,21 @@
           value: "describe",
           validate: known,
         },
-        resourceId: { value: "" }, // an operation "fields" entry: { resourceId: "ResourceId" }
+        resourceId: {
+          // an operation "fields" entry: { resourceId: "ResourceId" }
+          value: "",
+          validate: function (v) {
+            // Same rule as run.js: a set value must be a string. Only the operations that have the field are checked.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            return (
+              !known(op) ||
+              OPERATIONS[op].indexOf("resource") === -1 ||
+              v === undefined ||
+              v === null ||
+              typeof v === "string"
+            );
+          },
+        },
         verbose: {
           value: false,
           validate: function (v) {
@@ -258,8 +272,8 @@
 
   ### Settings
 
-  : Read from (msg property) : The message property that holds the input. The default is `payload`.
-  : Write to (msg property) : The message property that receives the result. The default is `payload`.
+  : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
+  : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent.
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
   : Override (boolean) : Off (the default): the resource of a message must be the same as the resource field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the resource. On: the value in the message wins.
@@ -270,7 +284,7 @@
 
   : NO_CONFIG : The node has no AWS configuration node.
   : INVALID_CONFIG : The configuration of the node is not valid.
-  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, or the message has another resource than the node and Override is off.
+  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another resource than the node and Override is off, or the node cannot write the result to the Write to property.
   : TIMEOUT : The operation was not complete before the time limit.
   : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
   : System error code : A network or system error occurred (for example `ECONNREFUSED`).

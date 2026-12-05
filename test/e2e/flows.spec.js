@@ -214,7 +214,12 @@ test("S2: Query with All pages shows the full count, and a Max pages below the p
     await t.ddb.send(new PutItemCommand({ TableName: table, Item: { pk: { S: "p" }, sk: { S: `s${n}` } } }));
   }
   // Limit 2 is the page size: five items are three pages.
-  const query = { KeyConditionExpression: "pk = :p", ExpressionAttributeValues: { ":p": "p" }, Limit: 2 };
+  const query = {
+    KeyConditionExpression: "pk = :p",
+    ExpressionAttributeValues: { ":p": "p" },
+    ConsistentRead: true,
+    Limit: 2,
+  };
   await nr.deploy([
     E.TAB,
     cfg(),
@@ -249,7 +254,11 @@ test("S2: Query with All pages shows the full count, and a Max pages below the p
   await page.screenshot({ path: `${E.SHOTS}/flows-query-pages.png` });
 });
 
-test("S6: keys typed in a new config node and in a service node persist, survive a reload and run", async ({
+// This is a persistence test: the keys typed in the dialogs are stored, are not in the flow file, and are still there
+// after a reload, and the deployed flow runs. It does not show which key signed a request: LocalStack accepts any
+// key and both keys have the access key ID "test". The runtime test "per-node credentials: the request is signed with
+// the key of the node" (test/runtime/core-config.test.js) proves the signer.
+test("S6: keys typed in a new config node and in a service node persist (not the signer) and the flow runs", async ({
   page,
 }) => {
   test.skip(t.mode === "real", "LocalStack accepts any keys; real AWS needs real keys");
@@ -285,7 +294,7 @@ test("S6: keys typed in a new config node and in a service node persist, survive
   await E.closeDialog(page);
   await E.openNode(page, "ddb");
   await page.selectOption(`#${P}-aws`, { label: "e2e keys" });
-  await page.selectOption(`#${P}-credSource`, "keys"); // the node's own keys win over the config node
+  await page.selectOption(`#${P}-credSource`, "keys"); // persistence only: the own keys of the node
   await E.setField(page, `#${P}-accessKeyId`, "test");
   await E.setField(page, `#${P}-secretAccessKey`, "e2e-own-secret");
   await E.closeDialog(page);

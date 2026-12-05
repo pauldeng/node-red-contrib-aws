@@ -30,13 +30,11 @@ for (const pkg of readdirSync(packages)) {
 // What each example needs and what its output Debug node must show, keyed by the path relative to packages/.
 // `tableName` (optional): the harness creates a DynamoDB table with this name (made unique per run) first.
 // `secretName` (optional): the example creates a secret with this name; the harness makes it unique per run and cleans up.
-// `consistent` (optional): the example's read becomes a strongly consistent read (real AWS is eventually consistent).
 // `output` (optional, default "payload"): the property that the output Debug node shows.
 // `check(value)`: asserts that property, which is what the output Debug node shows.
 const expected = {
   "dynamodb/examples/01-put-and-get.json": {
     tableName: "example",
-    consistent: ['{"Key":{"id":"42"}}', '{"Key":{"id":"42"},"ConsistentRead":true}'],
     check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
   },
   "secrets-manager/examples/01-create-and-get-secret.json": {
@@ -76,11 +74,6 @@ for (const file of examples) {
       const nodes = flows.filter((n) => typeof n.payload === "string" && n.payload.includes(want.secretName));
       assert.ok(nodes.length > 0, `no payload contains ${want.secretName}`);
       for (const n of nodes) n.payload = n.payload.replaceAll(want.secretName, secret);
-    }
-    if (want.consistent) {
-      const rules = flows.flatMap((n) => n.rules ?? []).filter((r) => r.to?.includes(want.consistent[0]));
-      assert.ok(rules.length > 0, `no rule contains ${want.consistent[0]}`);
-      for (const r of rules) r.to = r.to.replace(...want.consistent);
     }
 
     await nr.deploy(flows);

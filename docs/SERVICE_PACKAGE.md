@@ -39,8 +39,8 @@ Use this convention:
 
 Obey these rules:
 
-- Put the core package in `peerDependencies`. Do not put it in `dependencies`. A second copy of the core package registers `aws3-config` twice.
-- Set the SDK version of each `@aws-sdk/client-*` package. A caret range, for example `^3.1185.0`, is allowed. An exact pin is also allowed. If you use the same version as the `@aws-sdk/credential-providers` dependency of the core package, the install holds one copy of `@aws-sdk/core`. To read that version, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version only costs install size: npm installs a second copy of `@aws-sdk/core`, and the client works with the credentials of the core package. A release test of this repository proves it. (The packages in this repository use exact pins.)
+- Put the core package in `peerDependencies`. Do not put it in `dependencies`. A second copy of the core package registers `aws3-config` twice. The caret range `^0.1.0` follows the core version. While core is below 1.0.0, a new minor version of core needs a new release of your package. If your package needs a newer API, `apiVersion` tells the user to update core.
+- Set the SDK version of each `@aws-sdk/client-*` package. A caret range, for example `^3.1185.0`, is allowed. An exact pin is also allowed. If you use the same version as the `@aws-sdk/credential-providers` dependency of the core package, the install holds one copy of `@aws-sdk/core`. To read that version, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version only costs install size: npm installs a second copy of `@aws-sdk/core`, and the client works with the credentials of the core package. A release test of this repository proves it. The packages in this repository use exact pins.
 - Do not add a `"node-red": { "dependencies": [...] }` field. Node-RED hides the editor part of a module that another module lists in this field. The `package.json` of the user directory must list the hidden module too. Npm installs the core package as a peer, so the user directory does not list it. The `aws3-config` node then has no editor part. Without the field, npm installs the peer, and Node-RED shows the configuration node.
 - Use a `files` list. Put in it only the runtime files, the editor files, the examples, the README, the changelog, and the license.
 - Give the node type the name `aws3-<service>`. The type name must be unique. The runtime and the editor must use the same name.
@@ -78,17 +78,15 @@ The module is CommonJS.
 
 The node reads three saved properties: `aws` (the configuration node), `operation`, and `timeout`. The timeout is in seconds, from 1 to 900. The default is 30.
 
-Core also provides these properties for every service node. You do not write runtime code for them:
+Core also provides these saved properties for every service node. You write no runtime code for them. All are optional:
 
-| Property            | Meaning                                                                                                                                                                                                                                                                    | Default   |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `maxConcurrent`     | Integer from 1 to 1000. The number of messages that run at the same time. More messages wait in a FIFO queue.                                                                                                                                                              | 10        |
-| `queueLimit`        | Integer from 0 to 100000. A message that arrives when the queue is full fails with `QUEUE_FULL`.                                                                                                                                                                           | 1000      |
-| `inProp`, `outProp` | The `msg` property paths for the input and the result. A path that is not valid gives `INVALID_CONFIG`. This includes a `[msg.x]` part and the names `__proto__`, `constructor`, and `prototype`. If core cannot write the result, the message fails with `INVALID_INPUT`. | `payload` |
-| `allowOverride`     | Boolean. If it is `false`, a message cannot give another value for a key of `fields` than the node property (`INVALID_INPUT`).                                                                                                                                             | `false`   |
-| `credSource`        | `config` (the credentials of the `aws3-config` node), `profile` (with `profile`), or `keys` (the credentials `accessKeyId`, `secretAccessKey`, `sessionToken` of the service node).                                                                                        | `config`  |
+- `maxConcurrent`: integer from 1 to 1000 (default 10). The number of messages that run at the same time. More messages wait in a FIFO queue.
+- `queueLimit`: integer from 0 to 100000 (default 1000). A message that arrives when the queue is full fails with `QUEUE_FULL`.
+- `inProp`, `outProp`: the `msg` property paths for the input and the result (default `payload`). A path that is not valid gives `INVALID_CONFIG`. This includes a `[msg.x]` part and the names `__proto__`, `constructor`, and `prototype`. Core checks before the AWS call that it can read the input and write the result. If it cannot (for example, the target is frozen), the message fails with `INVALID_INPUT`.
+- `allowOverride`: boolean (default `false`). If it is `false`, a message cannot give another value than the node property for a key of `fields` (`INVALID_INPUT`).
+- `credSource`: `config` (default), `profile`, or `keys`. `config` uses the credentials of the `aws3-config` node. `profile` uses the saved property `profile`. `keys` uses the credentials `accessKeyId`, `secretAccessKey`, and `sessionToken` of the service node.
 
-The three credentials are Node-RED credentials. Core registers them for your type. The editor must declare them too (refer to "The editor part"). A package that does not have these properties in its editor works. Core uses the defaults. The lock is on, so a node of such a package that has `fields` rejects a message with another value. The lock does not apply to input that names resources inside it (for example `RequestItems`). The `API_VERSION` stays 1, because these properties are optional.
+The three credentials are Node-RED credentials. Core registers them for your type. The editor must declare them too (refer to "The editor part"). A package whose editor has none of these properties still works, because core uses the defaults. The lock is then on. The lock does not apply to input that names resources inside it (for example `RequestItems`). The `API_VERSION` stays 1, because the properties are optional.
 
 Validation: `registerService` checks the spec before it registers the node type. A spec that is not valid is an error of the author, not of the user. `registerService` throws a `TypeError` when Node-RED loads the package. The message names the bad key, for example `registerService: operations.get needs exactly one of command or run, and it must be a function`. These cases throw:
 
@@ -104,7 +102,7 @@ Validation: `registerService` checks the spec before it registers the node type.
 
 Each operation has exactly one of `command` or `run`.
 
-`command` is an SDK command class. The core package sends `new command(input)` and passes a cancel signal. It removes `$metadata` from the response and converts it with `normalize`. The result is `msg.payload`.
+`command` is an SDK command class. The core package sends `new command(input)` and passes a cancel signal. It removes `$metadata` from the response and converts it with `normalize`. The result goes to the output property (`msg.payload` by default).
 
 `run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is the output property (`msg.payload` by default) as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background.
 
@@ -112,7 +110,7 @@ The `input` is a copy of the input property (`msg.payload` by default). If it is
 
 Each operation can also have these keys:
 
-- `fields`: an object that maps a node property to an input key, for example `{ resourceId: "ResourceId" }`. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation.
+- `fields`: an object that maps a node property to an input key, for example `{ resourceId: "ResourceId" }`. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. A node property that is set and is not a string gives `INVALID_CONFIG` at start, so the editor validator of this property must accept only a string (or an unset value). If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation.
 - `validate(config)`: runs one time when the node starts. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values.
 
 ### Helpers
@@ -127,7 +125,7 @@ Each input message ends one time. If the operation fails, the core package calls
 
 - `NO_CONFIG`: the node has no `aws3-config` node, or the configuration node is closed.
 - `INVALID_CONFIG`: a property is not valid, for example an unknown `operation` or a `timeout` that is not in range.
-- `INVALID_INPUT`: the input property (default `msg.payload`) is not a plain object, or the message has another value for a key of `fields` (the lock).
+- `INVALID_INPUT`: the input property (default `msg.payload`) is not a plain object, cannot be read or written, or the message has another value for a key of `fields` (the lock).
 - `QUEUE_FULL`: the queue of the node is full. Core throws it. Your code does not.
 - `TIMEOUT`: the time limit ended.
 
@@ -137,7 +135,7 @@ When Node-RED stops the node, the core package cancels the messages that are not
 
 ## The editor part
 
-Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the `OPERATIONS` table, and the fields. Remove the first comment line. If no operation has a field, remove the field rows, the related properties, and the row names in the table. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
+Copy `templates/service-node.html` from the core package. It is in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the `OPERATIONS` table, and the fields. Remove the first comment line. If no operation has a field, remove the field rows, the Override row, the related properties, and the row names in the table. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
 
 - Keep `defaults.aws = { type: "aws3-config", required: true }`. Keep the property names `aws`, `operation`, and `timeout`.
 - Write the operations one time, in the `OPERATIONS` table at the top of the editor script. Each key is an operation name (the same keys as `spec.operations`). Each value is the list of the rows that the operation shows. The table drives three things: the validator of `operation`, the options of the Operation `<select>`, and the show and hide of the rows. The template builds the options in `oneditprepare`, so the `<select>` is empty in the HTML. Add an operation in two places only: `spec.operations` and `OPERATIONS`. The kit check (below) finds a mismatch.
@@ -182,9 +180,9 @@ Add these `devDependencies` and a `test` script to `package.json`:
 
 The kit is the subpath `@pauldeng/node-red-contrib-aws/test-kit`. It has these functions:
 
-- `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It also checks the core properties: the credentials are not in `defaults`. If the package has one core property, it must have all of them (with the default values, the credentials, and the row ids in the template). It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that the core properties (`name`, `aws`, `operation`, `timeout`) and each `fields` property are in `defaults`. A relative path is relative to the current directory.
+- `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that `name`, `aws`, `operation`, `timeout`, and each `fields` property are in `defaults`. If the package has one core property, it must have all of them (with the default values, the credentials outside `defaults`, and the row ids of the template). A relative path is relative to the current directory.
 - `loadEditorDef(htmlFile, $)`: runs the editor script with a fake `RED` and returns the node definition. `$` is an optional fake jQuery. Use it to test your own validators and `oneditprepare`.
-- `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns the helpers `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
+- `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns helpers, for example `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
 - `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Pass what the child process needs in `env` of `startNodeRed`.
 
 This is a complete test file, `test/sts.test.js`. It uses only the kit. It checks the editor and the runtime part, then deploys the example flow, sends a message, and checks `msg.payload`:
@@ -251,16 +249,9 @@ The kit does not test the tarball. Do that in "Publish the package".
    5. Start Node-RED with `red.js -u <user directory>`. Open `/nodes` with the header `Accept: application/json`. Make sure that your type and `aws3-config` are in the list and that the module has no `err`. Open `/nodes` with the header `Accept: text/html`. Make sure that it has `data-template-name="aws3-config"`.
    6. Deploy the example flow. Make sure that the Debug node shows the correct `msg.payload`.
    7. Open the editor. Save the node. Open it again. Make sure that the values remain.
-   8. Run `npm ls @aws-sdk/core`. If the SDK version differs from the core package, more than one version is expected.
+   8. Run `npm ls @aws-sdk/core`. A different SDK client version can give more than one copy. This is not always the case.
 3. Update `CHANGELOG.md`. Set the version. Make sure that the npm registry does not contain this name and version.
 4. Run `npm publish --access public` for a scoped package.
 5. Install the published package in a clean user directory. Restart Node-RED. Deploy an example flow.
 
 A user installs the package with the Palette Manager or with `npm install` in the user directory. Npm installs the core package as a peer. The user must restart Node-RED after each install and each removal. The Palette Manager loads only the service node when it installs a service package. It does not load `aws3-config`, and it does not show a restart message. The service node cannot select a configuration node until Node-RED restarts. Put this note in the README of your package. A broken release needs a new version. Do not publish the same version again.
-
-## Limits
-
-- After a Palette Manager install or removal, the user must restart Node-RED.
-- The caret range `^0.1.0` of the peer dependency follows the version of the core package. While the core package is below 1.0.0, a new minor version needs a new release of your package. `apiVersion` tells the user to update the core package when your package needs a newer API.
-- If your SDK version differs from the version of the core package, the install holds more than one copy of `@aws-sdk/core`. This costs install size only.
-- The core package has no editor API. Copy the template.

@@ -106,9 +106,12 @@ test("resolveServiceSettings: defaults, accepted and rejected values; static mes
     queueLimit: 1000,
     inProp: "payload",
     outProp: "payload",
+    inParts: ["payload"],
+    outParts: ["payload"],
     allowOverride: false,
     own: undefined,
   });
+  assert.deepEqual(ok({ inProp: "msg.a.b[0]" }).inParts, ["a", "b", 0], "msg. is removed, once");
   for (const unset of [undefined, null, ""]) {
     assert.deepEqual(
       ok({ maxConcurrent: unset, queueLimit: unset, inProp: unset, credSource: unset }).queueLimit,

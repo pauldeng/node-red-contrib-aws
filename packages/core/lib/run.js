@@ -3,7 +3,7 @@
 const { types } = require("node:util");
 const { AwsNodeError, isAwsNodeError, toAwsNodeError } = require("./errors");
 const { normalize } = require("./convert");
-const { parseNumber, isPlainObject, resolveServiceSettings } = require("./validate");
+const { parseNumber, isPlainObject, isUnset, resolveServiceSettings } = require("./validate");
 
 // Timeout classification comes after an AwsNodeError (it keeps its own code) and before the generic rules.
 const timedOut = (err, entry) =>
@@ -13,6 +13,62 @@ const timedOut = (err, entry) =>
 
 const API_VERSION = 1;
 const isFn = (v) => typeof v === "function";
+
+// The debug line logs a code only when it has the shape of an error code. A code from an SDK error or a third-party
+// run can carry text from a response. The code in msg.error.code is not changed.
+const safeCode = (code) => (/^[A-Za-z0-9_.]{1,64}$/.test(code) ? code : "ERROR");
+const isContainer = (v) => Array.isArray(v) || isPlainObject(v);
+const isData = (d) => d !== undefined && "value" in d;
+
+// The result is written into message data only. Each parent on the path is an own data property that holds a plain
+// object or an array. A missing parent is created ({}). The slot is an own writable data property, or it is new in an
+// extensible parent that has no inherited value of that name (an array also needs a writable length for an index past
+// the end). Anything else is INVALID_INPUT.
+// dry: only check, create nothing. The write is read back through the own data descriptor.
+function assign(msg, parts, path, value, dry) {
+  try {
+    let obj = msg;
+    for (const [i, key] of parts.entries()) {
+      const last = i === parts.length - 1;
+      const own = Object.getOwnPropertyDescriptor(obj, key);
+      if (own) {
+        if (!isData(own) || (last ? !own.writable : !isContainer(own.value))) throw new Error();
+      } else {
+        if (key in obj || !Object.isExtensible(obj)) throw new Error(); // an inherited value is not message data
+        if (Array.isArray(obj) && key >= obj.length && !Object.getOwnPropertyDescriptor(obj, "length").writable)
+          throw new Error();
+        if (dry) return; // a new parent starts a new branch: nothing below can fail
+      }
+      if (!last) obj = own ? own.value : (obj[key] = {});
+      else if (!dry) {
+        obj[key] = value;
+        const now = Object.getOwnPropertyDescriptor(obj, key);
+        if (!isData(now) || !Object.is(now.value, value)) throw new Error();
+      }
+    }
+  } catch {
+    throw new AwsNodeError("INVALID_INPUT", `Cannot write the result to ${path}`);
+  }
+}
+
+// A copy of the input at msg.<path>: a missing or null value is {}. It follows own data properties of plain objects
+// and arrays only. A getter or setter on the path or in the input object is INVALID_INPUT (it is never called).
+function readInput(msg, parts, path) {
+  const name = path.startsWith("msg.") ? path : `msg.${path}`;
+  let value = msg;
+  for (const key of parts) {
+    if (value === undefined || value === null) break;
+    const own = isContainer(value) ? Object.getOwnPropertyDescriptor(value, key) : null;
+    if (own === null || (own && !isData(own))) throw new AwsNodeError("INVALID_INPUT", `Cannot read ${name}`);
+    value = own?.value;
+  }
+  value ??= {};
+  if (!isPlainObject(value)) throw new AwsNodeError("INVALID_INPUT", `${name} must be an object`);
+  const own = Object.getOwnPropertyDescriptors(value);
+  if (Reflect.ownKeys(own).some((k) => !isData(own[k])))
+    throw new AwsNodeError("INVALID_INPUT", `${name} must not have a getter or a setter`);
+  return { ...value };
+}
 
 // Author errors: thrown at registration (a TypeError that names the bad key), never latched on a node.
 function checkSpec(spec) {
@@ -73,6 +129,10 @@ function registerService(RED, spec) {
         throw new AwsNodeError("INVALID_CONFIG", "Unknown operation");
       }
       op = spec.operations[config.operation];
+      for (const prop of Object.keys(op.fields ?? {})) {
+        if (!isUnset(config[prop]) && typeof config[prop] !== "string")
+          throw new AwsNodeError("INVALID_CONFIG", `${prop} must be a string`);
+      }
       deadlineMs = parseNumber(config.timeout, { name: "timeout", min: 1, max: 900, def: 30 }) * 1000;
       svc = resolveServiceSettings(config, node.credentials, RED.util);
       op.validate?.(config);
@@ -150,28 +210,17 @@ function registerService(RED, spec) {
         // The work settles into a value so a losing run never rejects unhandled; the race bounds everything.
         const work = (async () => {
           try {
-            let payload;
-            try {
-              payload = RED.util.getMessageProperty(msg, svc.inProp); // throws if a parent property is missing
-            } catch {
-              payload = undefined; // an absent property
-            }
-            payload ??= {};
-            if (!isPlainObject(payload))
-              throw new AwsNodeError(
-                "INVALID_INPUT",
-                `${svc.inProp.startsWith("msg.") ? svc.inProp : `msg.${svc.inProp}`} must be an object`,
-              );
-            const input = { ...payload };
+            const input = readInput(msg, svc.inParts, svc.inProp);
             for (const [prop, key] of Object.entries(op.fields ?? {})) {
               const value = config[prop];
-              if (typeof value !== "string" || value === "") continue;
+              if (isUnset(value)) continue;
               const given = Object.hasOwn(input, key) ? input[key] : undefined;
               if (given === undefined) input[key] = value;
               else if (given !== value && !svc.allowOverride) {
                 throw new AwsNodeError("INVALID_INPUT", `${key} in the message is not the value of the node`);
               }
             }
+            assign(msg, svc.outParts, svc.outProp, undefined, true); // no AWS call when the result cannot be written
             const client = configNode.client(spec, svc.own && { nodeId: node.id, ...svc.own });
             const signal = controller.signal;
             if (op.run) return { result: await op.run({ client, input, config, node, signal }) };
@@ -183,12 +232,7 @@ function registerService(RED, spec) {
         const outcome = await Promise.race([work, aborted.promise]);
         if (isClosed()) return done();
         if ("error" in outcome) throw outcome.error;
-        // A run result is passed as-is. A write that fails (a scalar parent, a refused key) is an error, not a success.
-        let written = false;
-        try {
-          written = RED.util.setMessageProperty(msg, svc.outProp, outcome.result, true);
-        } catch {} // eslint-disable-line no-empty
-        if (!written) throw new AwsNodeError("INVALID_INPUT", `Cannot write the result to ${svc.outProp}`);
+        assign(msg, svc.outParts, svc.outProp, outcome.result); // a run result is passed as-is
         outcomeCode = "OK";
         if (lastStatusCode !== null) {
           lastStatusCode = null;
@@ -208,7 +252,7 @@ function registerService(RED, spec) {
         finished.resolve();
         active--;
         node.debug(
-          `${op ? config.operation : "invalid"} ${outcomeCode} ${Date.now() - startedAt} ms, queued ${startedAt - queuedAt} ms`,
+          `${op ? config.operation : "invalid"} ${safeCode(outcomeCode)} ${Date.now() - startedAt} ms, queued ${startedAt - queuedAt} ms`,
         );
         settled.resolve();
         pump();
@@ -221,7 +265,7 @@ function registerService(RED, spec) {
       const settled = Promise.withResolvers();
       const job = { msg, send, done, queuedAt: Date.now(), settled };
       const reject = (error) => {
-        node.debug(`${op ? config.operation : "invalid"} ${error.code} 0 ms, queued 0 ms`);
+        node.debug(`${op ? config.operation : "invalid"} ${safeCode(error.code)} 0 ms, queued 0 ms`);
         showError(error);
         done(error);
         settled.resolve();

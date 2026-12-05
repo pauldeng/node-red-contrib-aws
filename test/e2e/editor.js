@@ -202,6 +202,11 @@ async function expectRows(page, prefix, rows) {
 // already on the websocket then. A barrier node sets its status when an inject fires after the deploy; one websocket
 // keeps the order, so every earlier status has arrived when the barrier status does. Two control nodes with a fixed
 // verdict (valid, invalid) fail the test when the status pipeline delivers nothing at all.
+// This proves two things for the nodes of the grid: none shows INVALID_CONFIG unless the case expects it, and none
+// logged a construction error since the deploy. It does not prove a positive start signal for each node. When the
+// constructor of a node throws, Node-RED logs "[error] [<type>:<id>] <error>" (runtime flows/util.js createNode, the
+// catch block that calls Log.log with level ERROR, id and type) and creates no node.
+// A case with `boundary: { editor, runtime }` is a known contract boundary: the two verdicts differ on purpose.
 // Fails with the labels that differ, or with the id of a node that shows another code (for example NO_CONFIG).
 let barrierId = 0;
 async function expectParity(page, nr, cases) {
@@ -214,6 +219,7 @@ async function expectParity(page, nr, cases) {
   ];
   const flows = [TAB, CONFIG, ok, bad, ...cases.flatMap((c) => c.nodes), ...barrier];
   nr.statusLog.clear();
+  const logFrom = nr.lines.length;
   const seen = nr.waitForStatus(id, (s) => s.text === "barrier");
   await Promise.all([
     seen,
@@ -222,6 +228,10 @@ async function expectParity(page, nr, cases) {
       await nr.inject(`${id}Inj`);
     })(),
   ]);
+  const failed = nr.lines
+    .slice(logFrom)
+    .filter((l) => /\[error\]/.test(l) && flows.some((n) => l.includes(`:${n.id}]`)));
+  expect(failed, "a node of the grid did not start").toEqual([]);
   const accepts = (node) => {
     const text = nr.statusLog.get(node)?.text;
     if (!text) return true;
@@ -239,9 +249,10 @@ async function expectParity(page, nr, cases) {
     [true, false],
   );
   const differ = [];
-  for (const { label, node, run } of cases) {
+  for (const { label, node, run, boundary } of cases) {
     const runtime = accepts(run ?? node);
-    if (runtime !== valid[node])
+    const want = boundary ?? { editor: runtime, runtime };
+    if (runtime !== want.runtime || valid[node] !== want.editor)
       differ.push(
         `${label}: runtime ${runtime ? "accepts" : "rejects"}, editor ${valid[node] ? "accepts" : "rejects"}`,
       );
@@ -313,6 +324,9 @@ function coreParity(type, base) {
       profile: "dev",
     }),
     ...c("credSource", ["keys"], keys),
+    // Known contract boundary: stored credentials are not a saved property, so the editor cannot judge them. A keys node
+    // without stored keys is valid in the editor and INVALID_CONFIG at runtime (resolveCredentials in core).
+    ...c("credSource", ["keys"]).map((k) => ({ ...k, boundary: { editor: true, runtime: false } })),
     ...c("profile", [undefined, "", "  ", "dev", " dev", "${E2E_PROFILE}", " ${E2E_PROFILE}", 5], {
       credSource: "profile",
     }),

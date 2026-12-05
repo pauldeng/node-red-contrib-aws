@@ -222,6 +222,16 @@ test("editor and runtime agree on every saved value of every validated property"
   const cases = [
     ...secrets({}, "operation", operations),
     ...E.coreParity("aws3-secrets-manager", { operation: "describeSecret" }),
+    // a set resource field must be a string; an operation without the field ignores it
+    ...["describeSecret", "createSecret", "listSecrets"].flatMap((operation) =>
+      secrets({ operation }, "secretId", [undefined, null, "", "S", 5, 0, false, true, ["S"], {}]),
+    ),
+    // Known contract boundary: the editor turns the env-reference shortcut ["${X}"] into a string before it runs the
+    // validator, so it accepts the array. The runtime rejects it (INVALID_CONFIG), like the missing keys of credSource keys.
+    ...secrets({ operation: "describeSecret" }, "secretId", [["${X}"]]).map((k) => ({
+      ...k,
+      boundary: { editor: true, runtime: false },
+    })),
     // output and parseJson count only for getSecretValue; parseJson only when the output is the value
     ...["getSecretValue", "listSecrets"].flatMap((operation) => [
       ...secrets({ operation }, "output", outputs),

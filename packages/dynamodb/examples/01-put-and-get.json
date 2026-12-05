@@ -66,7 +66,7 @@
         "t": "set",
         "p": "payload",
         "pt": "msg",
-        "to": "{\"Key\":{\"id\":\"42\"}}",
+        "to": "{\"Key\":{\"id\":\"42\"},\"ConsistentRead\":true}",
         "tot": "json"
       }
     ],

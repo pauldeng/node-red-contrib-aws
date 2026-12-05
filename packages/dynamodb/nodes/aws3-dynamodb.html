@@ -57,7 +57,15 @@
           value: "get",
           validate: known,
         },
-        table: { value: "" },
+        table: {
+          value: "",
+          validate: function (v) {
+            // Same rule as run.js: a set value must be a string (an imported flow can carry another type). Only the
+            // operations that have the field are checked. The open dialog wins.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            return !shows(op, "table") || v === undefined || v === null || typeof v === "string";
+          },
+        },
         allPages: {
           value: false,
           validate: function (v) {
@@ -341,8 +349,8 @@
 
   ### Settings
 
-  : Read from (msg property) : The message property that holds the input. The default is `payload`.
-  : Write to (msg property) : The message property that receives the result. The default is `payload`.
+  : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
+  : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent.
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
   : Override (boolean) : Off (the default): the table of a message must be the same as the table field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the table. On: the value in the message wins.
@@ -358,7 +366,7 @@
 
   If a message fails, the node sends the original message to a Catch node and shows the error code in a red ring. The node removes the status after the next operation is complete without an error. The error code is in `msg.error.code`. For an error from AWS or the network, `msg.error.cause` contains the original error. An AWS service error also has `$metadata`.
 
-  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another resource than the node and Override is off, or the node cannot write the result to the Write to property (for example, a parent value is text).
+  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another resource than the node and Override is off, or the node cannot write the result to the Write to property (for example, the path has a getter, a class instance, or text as a parent).
   : TIMEOUT : The operation was not complete before the time limit.
   : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
   : PAGE_LIMIT : The last permitted response of query or scan has a `LastEvaluatedKey` that is not empty.

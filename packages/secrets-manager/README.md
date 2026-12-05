@@ -12,7 +12,7 @@ Run this command in your Node-RED user directory:
 npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-secrets-manager
 ```
 
-Then restart Node-RED. If you use the Palette Manager, install the core package too. Then restart Node-RED after each install. The node cannot select a configuration node before the restart.
+If you use the Palette Manager, install the core package too. Restart Node-RED after each install. The node cannot select a configuration node before the restart.
 
 ## Operations
 
@@ -29,14 +29,11 @@ For `getSecretValue`, the Output field selects the secret (`value`, the default)
 
 The node does not log secret values and does not show them in its status. The help text of the node (in the Node-RED editor sidebar) has the input keys and the error codes. The package has the example flow `01-create-and-get-secret`.
 
-## Settings of the node
+## Settings
 
-Each node has these settings in addition to the operation fields:
+The Read from, Write to, Concurrency, Queue limit, Override, Credentials, and Timeout fields are the same in every service node. Read [Settings of every service node](https://github.com/pauldeng/node-red-contrib-aws/blob/main/README.md#settings-of-every-service-node).
 
-- **Read from, Write to:** The `msg` properties for the input and the result. The default is `payload` for both.
-- **Concurrency, Queue limit:** The node runs up to 10 messages at the same time (1 to 1000). More messages wait in a queue of up to 1000 messages (0 to 100000). If the queue is full, the message fails with `QUEUE_FULL`.
-- **Override:** If the node has a Secret value, a message that has another value fails with `INVALID_INPUT`. This is the default. Turn on Override to let the message win.
-- **Credentials:** The node uses the credentials of the `aws3-config` node by default. You can give the node a named profile or access keys. The region, the endpoint, the retry settings, and the role come from the `aws3-config` node.
+For this node, the resource value is the Secret field. If Override is off, a message with another `SecretId` fails with `INVALID_INPUT`. For `createSecret`, the Secret field sets `Name`. The operation `listSecrets` does not use the Secret field.
 
 ## Documentation
 

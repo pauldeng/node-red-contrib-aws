@@ -154,20 +154,20 @@ const isUnset = (v) => v === undefined || v === null || v === "";
 const SOURCES = ["config", "profile", "keys"];
 
 // The core properties of a service node (config) + its Node-RED credentials -> { maxConcurrent, queueLimit, inProp,
-// outProp, allowOverride, own }. own is { profile } or { credentials } for credSource profile or keys, else undefined.
+// outProp, inParts, outParts (the normalised path segments), allowOverride, own }. own is { profile } or { credentials } for credSource profile or keys, else undefined.
 // util.normalisePropertyExpression checks a msg property path. Messages are static.
 function resolveServiceSettings(config, creds, util) {
   const path = (name, v) => {
-    if (isUnset(v)) return "payload";
+    if (isUnset(v)) return ["payload"];
     try {
       if (typeof v !== "string") throw new Error();
-      const parts = util.normalisePropertyExpression(v);
+      const parts = util.normalisePropertyExpression(v.startsWith("msg.") ? v.slice(4) : v);
       if (parts.some((p) => Array.isArray(p) || ["__proto__", "constructor", "prototype"].includes(p)))
         throw new Error();
+      return parts;
     } catch {
       throw new AwsNodeError("INVALID_CONFIG", `${name} must be a valid msg property path`);
     }
-    return v;
   };
   const allow = config.allowOverride;
   if (allow !== undefined && typeof allow !== "boolean") {
@@ -185,11 +185,21 @@ function resolveServiceSettings(config, creds, util) {
       def: 10,
     }),
     queueLimit: parseNumber(config.queueLimit, { name: "queueLimit", min: 0, max: 100000, integer: true, def: 1000 }),
-    inProp: path("inProp", config.inProp),
-    outProp: path("outProp", config.outProp),
+    inProp: isUnset(config.inProp) ? "payload" : config.inProp,
+    outProp: isUnset(config.outProp) ? "payload" : config.outProp,
+    inParts: path("inProp", config.inProp),
+    outParts: path("outProp", config.outProp),
     allowOverride: allow === true,
     own: source === "config" ? undefined : resolveCredentials(source, config, creds),
   };
 }
 
-module.exports = { parseNumber, resolveSettings, resolveServiceSettings, substituteEnv, isPlainObject, ENV_REF };
+module.exports = {
+  parseNumber,
+  resolveSettings,
+  resolveServiceSettings,
+  substituteEnv,
+  isPlainObject,
+  isUnset,
+  ENV_REF,
+};

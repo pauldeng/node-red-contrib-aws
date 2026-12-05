@@ -145,7 +145,12 @@ module.exports = function registerTestRoute(RED) {
         }
         return RED.util.evaluateNodeProperty(ref, "env", deployed);
       };
-      settings = resolveSettings(substituteEnv(body, lookup), credentialsOf(body, deployed, lookup));
+      const config = substituteEnv(body, lookup);
+      // Only the mode keys uses credentials. A stale ${NAME} in an unused key field must not fail the test.
+      settings = resolveSettings(
+        config,
+        config.credMode === "keys" ? credentialsOf(body, deployed, lookup) : undefined,
+      );
     } catch (err) {
       if (err instanceof AwsNodeError && err.code === "INVALID_CONFIG") {
         return { ok: false, code: err.code, message: err.message }; // static text of our own validation

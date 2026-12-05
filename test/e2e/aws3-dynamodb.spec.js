@@ -278,9 +278,18 @@ test("editor and runtime agree on every saved value of every validated property"
   const operations = [...OPS, "", undefined, 5, null, "GET", "scanAll", "toString", "constructor", "__proto__"];
   const maxPages = [undefined, null, "", "10", 10, " 10 ", "  ", "0", 0, 1, "1000", 1001, "1.5", "abc", true, [3], {}];
   const booleans = [undefined, true, false, "true", "false", "", null, 0, 1, ["true"], {}];
+  const tables = [undefined, null, "", "T", 5, 0, false, true, ["T"], {}];
   const cases = [
     ...dynamo({}, "operation", operations),
     ...E.coreParity("aws3-dynamodb", { operation: "get" }),
+    // a set resource field must be a string; an operation without the field ignores it
+    ...["get", "query", "batchGet"].flatMap((operation) => dynamo({ operation }, "table", tables)),
+    // Known contract boundary: the editor turns the env-reference shortcut ["${X}"] into a string before it runs the
+    // validator, so it accepts the array. The runtime rejects it (INVALID_CONFIG), like the missing keys of credSource keys.
+    ...dynamo({ operation: "get" }, "table", [["${X}"]]).map((k) => ({
+      ...k,
+      boundary: { editor: true, runtime: false },
+    })),
     // maxPages counts only for query and scan with allPages on; allPages only for query and scan
     ...["query", "get"].flatMap((operation) => [
       ...dynamo({ operation }, "allPages", booleans),
