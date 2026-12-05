@@ -37,3 +37,6 @@ This package has the `aws3-config` node and the `registerService` function for s
 - `checkService` of the test kit checks the new properties: if a package has one of them, it must have all of them, with the default values and the credentials rows.
 - Added the README. It has the install steps. After an install with the Palette Manager, restart Node-RED.
 - A service node that starts with a valid configuration clears its status. Before, the red status of an earlier error stayed on the canvas after a deploy that fixed the node, because Node-RED keeps the last status of a restarted node.
+- Fixed: a result path with a missing parent and an inherited name (for example `payload.toString`) now gives `INVALID_INPUT` before the AWS call. Before, the call ran and the node then failed to write the result.
+- Fixed: a service node frees its concurrency slot before it sends the message on. A message that comes back into the node at once is no longer rejected. With `queueLimit` 0, a rejected message no longer logs a full queue and an empty queue.
+- The test route answers `BUSY` with a different message when 4 tests are running in total.

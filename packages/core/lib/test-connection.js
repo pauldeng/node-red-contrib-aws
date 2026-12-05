@@ -22,6 +22,7 @@ const STRING_FIELDS = new Set([
 ]);
 const SECRETS = ["accessKeyId", "secretAccessKey", "sessionToken"];
 const PASSWORDS = ["secretAccessKey", "sessionToken"]; // the type "password" credentials: the editor sends __PWRD__
+const BUSY_TOTAL = "Too many tests are running. Wait for one to finish."; // also code BUSY
 // The only text that the response can carry, besides the static INVALID_CONFIG text of our own validation.
 const MESSAGES = {
   BAD_REQUEST: "The request is not valid.",
@@ -117,7 +118,8 @@ module.exports = function registerTestRoute(RED) {
         if (length > MAX_BODY) return fail(res, 413, "TOO_LARGE");
         const body = req.body;
         if (!valid(body)) return fail(res, 400, "BAD_REQUEST");
-        if (running.has(body.id) || running.size >= MAX_RUNNING) return fail(res, 429, "BUSY");
+        if (running.has(body.id)) return fail(res, 429, "BUSY");
+        if (running.size >= MAX_RUNNING) return fail(res, 429, "BUSY", BUSY_TOTAL);
         running.add(body.id);
         try {
           return send(res, 200, await run(body));

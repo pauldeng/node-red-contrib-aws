@@ -753,7 +753,11 @@ test(
     while (held.length < 4) await once(server, "request", { signal: AbortSignal.timeout(10_000) });
     assert.equal(held.length, 4, "four tests reached the stub");
     const fifth = await post(nr, { ...body, id: "tcB5" });
-    assert.deepEqual([fifth.status, fifth.body.code], [429, "BUSY"], "the total limit");
+    assert.deepEqual(
+      [fifth.status, fifth.body],
+      [429, { ok: false, code: "BUSY", message: "Too many tests are running. Wait for one to finish." }],
+      "the total limit",
+    );
     for (const r of held.splice(1)) r.writeHead(200, xml).end(stsOk);
     for (const r of await Promise.all(more)) assert.equal(r.body.ok, true);
     held[0].writeHead(200, xml).end(stsOk);

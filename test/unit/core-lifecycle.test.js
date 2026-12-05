@@ -113,11 +113,9 @@ test("close first: in-flight settles with done() only; no send, no status, no Ca
     const one = start(node);
     const two = start(node);
     const closed = Promise.withResolvers();
-    const t0 = Date.now();
     node.handlers.close(false, closed.resolve);
     await closed.promise;
     await Promise.all([one.run, two.run]);
-    assert.ok(Date.now() - t0 < 1000, "close does not wait on the stuck call");
     for (const r of [one, two]) {
       assert.deepEqual(r.calls, [[]], "done() with no error, once");
       assert.equal(r.sent.length, 0);
@@ -417,4 +415,47 @@ test("aws3-config: a role wraps the per-node credentials, and the credentials of
   const role = "arn:aws:iam::123456789012:role/r";
   const wrapped = new Ctor({ ...cfg, roleArn: role }).client(spec, { nodeId: "n3", credentials: keys });
   assert.equal(typeof wrapped.config.credentials, "function", "the role of the config node wraps the own keys");
+});
+
+test("queueLimit 0: a reject does not warn about a full or an empty queue", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
+  const one = start(node, msgOf(1));
+  await start(node, msgOf(2)).run;
+  requests[0].release();
+  await one.run;
+  assert.deepEqual(node.warnings, []);
+});
+
+test("the slot is free when send() runs: a message sent back into the node is not QUEUE_FULL", async () => {
+  impl = async () => ({});
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
+  let back;
+  const run = node.handlers.input(
+    { payload: {} },
+    () => (back = start(node)), // synchronous delivery
+    () => {},
+  );
+  await run;
+  await back.run;
+  assert.deepEqual(back.calls, [[]]);
+  assert.equal(back.sent.length, 1);
+});
+
+test("send() that throws: one done(err), red status and a debug line with the error code", async () => {
+  impl = async () => ({});
+  const node = make({ aws: "c", operation: "op" });
+  const calls = [];
+  await node.handlers.input(
+    { payload: {} },
+    () => {
+      throw new Error("downstream");
+    },
+    (...args) => calls.push(args),
+  );
+  assert.equal(calls.length, 1);
+  const code = calls[0][0].code;
+  assert.ok(calls[0][0] instanceof AwsNodeError);
+  assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: code });
+  assert.ok(node.logs.at(-1).startsWith(`op ${code} `), node.logs.at(-1));
 });

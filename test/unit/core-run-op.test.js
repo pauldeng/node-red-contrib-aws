@@ -150,3 +150,16 @@ test("a destination that is not message data is INVALID_INPUT before the operati
   assert.deepEqual(fixedLength, [1]);
   assert.deepEqual(frozen, { res: 1 });
 });
+
+test("a missing parent and an inherited name below it: INVALID_INPUT before the operation, msg unchanged", async () => {
+  const before = received.length;
+  for (const outProp of ["payload.toString", "payload.valueOf", "a.b.hasOwnProperty"]) {
+    const msg = {};
+    const { run, sent, calls } = start(make({ aws: "c", operation: "op", outProp }), msg);
+    await run;
+    assert.equal(calls[0][0].code, "INVALID_INPUT", outProp);
+    assert.equal(sent.length, 0, outProp);
+    assert.deepEqual(msg, {}, `${outProp}: no parent is created`);
+  }
+  assert.equal(received.length, before, "no operation ran");
+});

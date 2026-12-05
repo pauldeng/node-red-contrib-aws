@@ -24,7 +24,9 @@ const isData = (d) => d !== undefined && "value" in d;
 // object or an array. A missing parent is created ({}). The slot is an own writable data property, or it is new in an
 // extensible parent that has no inherited value of that name (an array also needs a writable length for an index past
 // the end). Anything else is INVALID_INPUT.
-// dry: only check, create nothing. The write is read back through the own data descriptor.
+// dry: only check, create nothing. A missing parent is checked as the new {} that the write creates, so every later
+// segment is checked too. The real write then cannot fail after it created a parent. The write is read back through
+// the own data descriptor.
 function assign(msg, parts, path, value, dry) {
   try {
     let obj = msg;
@@ -37,9 +39,8 @@ function assign(msg, parts, path, value, dry) {
         if (key in obj || !Object.isExtensible(obj)) throw new Error(); // an inherited value is not message data
         if (Array.isArray(obj) && key >= obj.length && !Object.getOwnPropertyDescriptor(obj, "length").writable)
           throw new Error();
-        if (dry) return; // a new parent starts a new branch: nothing below can fail
       }
-      if (!last) obj = own ? own.value : (obj[key] = {});
+      if (!last) obj = own ? own.value : dry ? {} : (obj[key] = {});
       else if (!dry) {
         obj[key] = value;
         const now = Object.getOwnPropertyDescriptor(obj, key);
@@ -165,7 +166,7 @@ function registerService(RED, spec) {
     let full = false; // true from the first full queue until the queue is empty again: warn on the change only
 
     const markFull = () => {
-      if (full) return;
+      if (full || queued() === 0) return; // a reject with queueLimit 0 queues nothing
       full = true;
       node.warn("The queue is full. New messages fail with QUEUE_FULL.");
     };
@@ -206,6 +207,7 @@ function registerService(RED, spec) {
       inflight.add(entry);
       const timer = setTimeout(() => entry.abort("timeout"), deadlineMs); // starts when the message leaves the queue
       const isClosed = () => closing || entry.reason === "close";
+      let deliver = () => done(); // runs after the slot is free, so a message sent back into the node sees a free slot
       try {
         // The work settles into a value so a losing run never rejects unhandled; the race bounds everything.
         const work = (async () => {
@@ -230,7 +232,7 @@ function registerService(RED, spec) {
           }
         })();
         const outcome = await Promise.race([work, aborted.promise]);
-        if (isClosed()) return done();
+        if (isClosed()) return;
         if ("error" in outcome) throw outcome.error;
         assign(msg, svc.outParts, svc.outProp, outcome.result); // a run result is passed as-is
         outcomeCode = "OK";
@@ -238,24 +240,38 @@ function registerService(RED, spec) {
           lastStatusCode = null;
           node.status({});
         }
-        send(msg);
-        done();
+        deliver = () => {
+          try {
+            send(msg);
+          } catch (err) {
+            const error = toAwsNodeError(err);
+            outcomeCode = error.code;
+            showError(error);
+            return done(error);
+          }
+          done();
+        };
       } catch (err) {
-        if (isClosed()) return done();
+        if (isClosed()) return;
         const error = timedOut(err, entry) ?? toAwsNodeError(err);
         outcomeCode = error.code;
         showError(error);
-        done(error);
+        deliver = () => done(error);
       } finally {
         clearTimeout(timer);
         inflight.delete(entry);
-        finished.resolve();
         active--;
-        node.debug(
-          `${op ? config.operation : "invalid"} ${safeCode(outcomeCode)} ${Date.now() - startedAt} ms, queued ${startedAt - queuedAt} ms`,
-        );
-        settled.resolve();
         pump();
+        try {
+          deliver();
+        } finally {
+          // after deliver, so the code is the one done() got (a throwing send changes it)
+          node.debug(
+            `${op ? config.operation : "invalid"} ${safeCode(outcomeCode)} ${Date.now() - startedAt} ms, queued ${startedAt - queuedAt} ms`,
+          );
+          finished.resolve();
+          settled.resolve();
+        }
       }
     }
 
