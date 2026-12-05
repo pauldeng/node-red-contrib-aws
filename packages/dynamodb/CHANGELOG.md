@@ -1,5 +1,7 @@
 # Changelog
 
+- Fixed the example flow `01-put-and-get`. Its Inject node had no `repeat`, `crontab`, `once`, `onceDelay`, and `topic` properties, so the editor showed the node as not valid after the import. The flow now imports without an error. The nodes of the example are also farther apart, so they do not cover each other.
+
 ## Unreleased
 
 This package has the `aws3-dynamodb` node with ten operations.

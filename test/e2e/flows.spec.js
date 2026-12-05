@@ -5,6 +5,7 @@
 const { test, expect, useNodeRed } = require("./fixtures");
 const E = require("./editor");
 const { startTarget } = require("../helpers/aws-target");
+const { PutItemCommand } = require("@aws-sdk/client-dynamodb");
 
 // A wide viewport: the whole flow and its status labels are in the screenshots, next to the Debug sidebar.
 test.use({ viewport: { width: 1700, height: 800 } });
@@ -186,4 +187,230 @@ test("S4: an error shows as a status on the canvas and in Catch, and the status 
   await expect(E.debugMessages(page).last()).toContainText(/Object\s*\{ empty \}/); // the output: an empty result, no error code
   await expect(E.debugMessages(page).last()).not.toContainText("ResourceNotFoundException");
   await expect(E.statusLabel(page, "get")).toHaveText("");
+});
+
+// What every screenshot needs: no toast over the canvas, and the whole flow in view.
+async function frame(page) {
+  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
+  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0));
+}
+const catcher = (to, y = 150) => ({ id: "catch", type: "catch", z: E.TAB.id, scope: null, x: 450, y, wires: [[to]] });
+
+test("S2: Query with All pages shows the full count, and a Max pages below the page count fails with PAGE_LIMIT", async ({
+  page,
+}) => {
+  const table = await t.createTable({
+    TableName: t.name("flow-pages"),
+    KeySchema: [
+      { AttributeName: "pk", KeyType: "HASH" },
+      { AttributeName: "sk", KeyType: "RANGE" },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: "pk", AttributeType: "S" },
+      { AttributeName: "sk", AttributeType: "S" },
+    ],
+  });
+  for (const n of [1, 2, 3, 4, 5]) {
+    await t.ddb.send(new PutItemCommand({ TableName: table, Item: { pk: { S: "p" }, sk: { S: `s${n}` } } }));
+  }
+  // Limit 2 is the page size: five items are three pages.
+  const query = { KeyConditionExpression: "pk = :p", ExpressionAttributeValues: { ":p": "p" }, Limit: 2 };
+  await nr.deploy([
+    E.TAB,
+    cfg(),
+    inject("inj", query, "q"),
+    E.service("aws3-dynamodb", "q", { operation: "get", wires: [["out"]], x: 450, y: 60 }),
+    catcher("err"),
+    debug("out", "payload.Count"),
+    debug("err", "error.code", 150),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "q");
+  await page.selectOption(`#${P}-operation`, "query");
+  await E.setField(page, `#${P}-table`, table);
+  await page.setChecked(`#${P}-allPages`, true);
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  await E.openDebug(page);
+  await E.clickInject(page, "inj");
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  await expect(E.debugMessages(page).first().locator(".red-ui-debug-msg-type-number")).toHaveText("5"); // all three pages, not the first two items
+  await expect(E.statusLabel(page, "q")).toHaveText("");
+
+  await E.openNode(page, "q");
+  await E.setField(page, `#${P}-maxPages`, "2");
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  await E.clickInject(page, "inj");
+  await expect(E.statusLabel(page, "q")).toHaveText("PAGE_LIMIT");
+  await expect(E.debugMessages(page)).toHaveCount(2);
+  await expect(E.debugMessages(page).last()).toContainText("PAGE_LIMIT"); // Catch: msg.error.code
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-query-pages.png` });
+});
+
+test("S6: keys typed in a new config node and in a service node persist, survive a reload and run", async ({
+  page,
+}) => {
+  test.skip(t.mode === "real", "LocalStack accepts any keys; real AWS needs real keys");
+  const secret = t.name("flow-keys");
+  await t.createSecret({ Name: secret, SecretString: "s3cret-value" });
+  const table = await t.createTable({
+    TableName: t.name("flow-keys"),
+    KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+  });
+  await t.ddb.send(new PutItemCommand({ TableName: table, Item: { id: { S: "k" }, n: { N: "4242" } } }));
+  // No config node yet: both service nodes point at none, the dialogs create it.
+  await nr.deploy([
+    E.TAB,
+    inject("inj1", { SecretId: secret }, "sm"),
+    E.service("aws3-secrets-manager", "sm", { aws: "", operation: "getSecretValue", wires: [["out1"]], x: 450, y: 60 }),
+    debug("out1", "payload"),
+    { ...inject("inj2", { Key: { id: "k" } }, "ddb"), y: 150 },
+    E.service("aws3-dynamodb", "ddb", { aws: "", operation: "get", table, wires: [["out2"]], x: 450, y: 150 }),
+    debug("out2", "payload.Item.n", 150),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm");
+  await page.locator(`#${P}-btn-aws-add`).click(); // the plus button next to the AWS select
+  await expect(page.locator("#node-config-dialog-ok")).toBeVisible();
+  await E.setField(page, "#node-config-input-name", "e2e keys");
+  await E.setField(page, "#node-config-input-region", t.region);
+  await E.setField(page, "#node-config-input-endpoint", t.endpoint ?? "");
+  await page.selectOption("#node-config-input-credMode", "keys");
+  await E.setField(page, "#node-config-input-accessKeyId", "test");
+  await E.setField(page, "#node-config-input-secretAccessKey", "e2e-config-secret");
+  await E.closeDialog(page, { config: true });
+  await E.closeDialog(page);
+  await E.openNode(page, "ddb");
+  await page.selectOption(`#${P}-aws`, { label: "e2e keys" });
+  await page.selectOption(`#${P}-credSource`, "keys"); // the node's own keys win over the config node
+  await E.setField(page, `#${P}-accessKeyId`, "test");
+  await E.setField(page, `#${P}-secretAccessKey`, "e2e-own-secret");
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+  const raw = JSON.stringify(await nr.api("GET", "/flows"));
+  for (const secretValue of ["e2e-config-secret", "e2e-own-secret"]) expect(raw).not.toContain(secretValue);
+
+  await E.gotoEditor(page, nr); // a new page load: the editor knows only what the server saved
+  await E.openNode(page, "ddb");
+  await expect(page.locator(`#${P}-credSource`)).toHaveValue("keys");
+  await expect(page.locator(`#${P}-accessKeyId`)).toHaveValue("test");
+  await expect(page.locator(`#${P}-secretAccessKey`)).toHaveValue("__PWRD__"); // stored, not the value
+  await E.closeDialog(page, { save: false });
+  await E.openNode(page, "sm");
+  await page.locator(`#${P}-btn-aws-edit`).click(); // the pencil
+  await expect(page.locator("#node-config-dialog-ok")).toBeVisible();
+  await expect(page.locator("#node-config-input-credMode")).toHaveValue("keys");
+  await expect(page.locator("#node-config-input-accessKeyId")).toHaveValue("test");
+  await expect(page.locator("#node-config-input-secretAccessKey")).toHaveValue("__PWRD__");
+  await E.closeDialog(page, { save: false, config: true });
+  await E.closeDialog(page, { save: false });
+
+  await E.openDebug(page);
+  await E.clickInject(page, "inj1");
+  await E.clickInject(page, "inj2");
+  await expect(E.debugMessages(page)).toHaveCount(2);
+  await expect(E.debugMessages(page).filter({ hasText: "s3cret-value" })).toHaveCount(1);
+  await expect(E.debugMessages(page).filter({ hasText: "4242" })).toHaveCount(1);
+  await expect(E.statusLabel(page, "sm")).toHaveText("");
+  await expect(E.statusLabel(page, "ddb")).toHaveText("");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-keys-persist.png` });
+});
+
+// Menu > Import > Examples: pick a shipped example in the tree of the real Import dialog and import it.
+async function importExample(page, pkg, example) {
+  const tabs = await page.evaluate(() => RED.nodes.getWorkspaceOrder().length);
+  await page.locator("#red-ui-header-button-sidemenu").click();
+  await page.locator("#menu-item-import").click();
+  await page.locator('#red-ui-clipboard-dialog-import-tabs a:has-text("Examples")').click();
+  const tree = page.locator("#red-ui-clipboard-dialog-import-tab-examples");
+  await tree.getByText(`@pauldeng/node-red-contrib-aws-${pkg}`, { exact: true }).click();
+  await tree.getByText(example, { exact: true }).click();
+  await page.locator("#red-ui-clipboard-dialog-ok").click();
+  await expect(page.locator("#red-ui-clipboard-dialog-ok")).toBeHidden();
+  await page.waitForFunction((n) => RED.nodes.getWorkspaceOrder().length > n, tabs); // the example file is fetched, then its tab appears
+  await page.evaluate(() => RED.workspaces.show(RED.nodes.getWorkspaceOrder().at(-1))); // open the new tab
+  // Node-RED gives the imported nodes new ids: find them by type. Every imported node must be valid in the editor.
+  const ids = await page.evaluate(() => {
+    const ofType = (type) => RED.nodes.filterNodes({ type }).map((n) => n.id);
+    const aws = RED.nodes.filterNodes({}).filter((n) => n.type.startsWith("aws3-") && n.type !== "aws3-config");
+    let cfg;
+    RED.nodes.eachConfig((n) => n.type === "aws3-config" && (cfg = n.id));
+    const invalid = [];
+    RED.nodes.eachNode((n) => n.valid || invalid.push(n.id));
+    RED.nodes.eachConfig((n) => n.valid || invalid.push(n.id));
+    return { cfg, inj: ofType("inject")[0], aws: aws.map((n) => n.id), invalid };
+  });
+  expect(ids.invalid, "imported nodes the editor marks invalid").toEqual([]);
+  await expect(page.locator(".red-ui-flow-node-error:visible")).toHaveCount(0); // no red triangle on the canvas
+  // Point the config node at the test target, as the note of the example tells.
+  await E.openConfig(page, "aws3-config", ids.cfg);
+  await E.setField(page, "#node-config-input-region", t.region);
+  await E.setField(page, "#node-config-input-endpoint", t.endpoint ?? "");
+  await E.closeDialog(page, { config: true });
+  return ids;
+}
+
+const exampleTable = (name) =>
+  t.createTable({
+    TableName: t.name(name),
+    KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+  });
+
+test("S5: the DynamoDB example imports valid from the Examples tab, runs against the test target, and shows its item", async ({
+  page,
+}) => {
+  const table = await exampleTable("flow-example");
+  await nr.deploy([{ id: "home", type: "tab", label: "home" }]); // an empty editor: the example brings its own tab
+  await E.gotoEditor(page, nr);
+  const ids = await importExample(page, "dynamodb", "01-put-and-get");
+  for (const id of ids.aws) {
+    // the note of the example makes a table "example"; this test uses its own table
+    await E.openNode(page, id);
+    await E.setField(page, `#${P}-table`, table);
+    await E.closeDialog(page);
+  }
+  await E.deployFromEditor(page, nr); // no confirmation dialog: every node is valid
+  await E.openDebug(page);
+  await E.clickInject(page, ids.inj);
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  const handle = E.debugMessages(page).first().locator(".red-ui-debug-msg-object-handle");
+  await handle.first().click(); // open payload, then Item
+  await handle.nth(1).click();
+  await expect(E.debugMessages(page).first()).toContainText('"example"'); // the item: id 42, name example
+  await expect(E.debugMessages(page).first()).toContainText('"42"');
+  for (const id of ids.aws) await expect(E.statusLabel(page, id)).toHaveText("");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-example-dynamodb.png` });
+});
+
+test("S5: the Secrets Manager example imports valid from the Examples tab, creates and reads a secret, and shows only the user", async ({
+  page,
+}) => {
+  const secret = t.name("flow-example-secret"); // the example's own name, example/credentials, is not a name of this run
+  await nr.deploy([{ id: "home", type: "tab", label: "home" }]);
+  await E.gotoEditor(page, nr);
+  const ids = await importExample(page, "secrets-manager", "01-create-and-get-secret");
+  await E.openNode(page, ids.inj);
+  await expect(page.locator(".node-input-prop-property-value").first()).toBeAttached();
+  await E.setTyped(
+    page,
+    ".node-input-prop-property-value >> nth=0",
+    JSON.stringify({ Name: secret, SecretString: '{"user":"example","password":"not-a-real-password"}' }),
+  );
+  await E.closeDialog(page);
+  t.track("secret", secret); // the flow creates it: the run deletes it
+  await E.deployFromEditor(page, nr);
+  await E.openDebug(page);
+  await E.clickInject(page, ids.inj);
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  await expect(E.debugMessages(page).first()).toContainText("example");
+  await expect(E.debugMessages(page).first()).not.toContainText("not-a-real-password");
+  for (const id of ids.aws) await expect(E.statusLabel(page, id)).toHaveText("");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-example-secrets-manager.png` });
 });

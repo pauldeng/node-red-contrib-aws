@@ -1,5 +1,9 @@
 [
-  { "id": "tab1", "type": "tab", "label": "DynamoDB put and get" },
+  {
+    "id": "tab1",
+    "type": "tab",
+    "label": "DynamoDB put and get"
+  },
   {
     "id": "cfg1",
     "type": "aws3-config",
@@ -23,7 +27,16 @@
     "type": "inject",
     "z": "tab1",
     "name": "Item",
-    "props": [{ "p": "payload" }],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
     "payload": "{\"Item\":{\"id\":\"42\",\"name\":\"example\"}}",
     "payloadType": "json",
     "x": 130,
@@ -39,7 +52,7 @@
     "operation": "put",
     "table": "example",
     "timeout": 30,
-    "x": 290,
+    "x": 370,
     "y": 100,
     "wires": [["chg1"]]
   },
@@ -48,8 +61,16 @@
     "type": "change",
     "z": "tab1",
     "name": "Key",
-    "rules": [{ "t": "set", "p": "payload", "pt": "msg", "to": "{\"Key\":{\"id\":\"42\"}}", "tot": "json" }],
-    "x": 440,
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"Key\":{\"id\":\"42\"}}",
+        "tot": "json"
+      }
+    ],
+    "x": 610,
     "y": 100,
     "wires": [["get1"]]
   },
@@ -62,7 +83,7 @@
     "operation": "get",
     "table": "example",
     "timeout": 30,
-    "x": 580,
+    "x": 850,
     "y": 100,
     "wires": [["dbg1"]]
   },
@@ -74,7 +95,7 @@
     "active": true,
     "complete": "payload",
     "targetType": "msg",
-    "x": 730,
+    "x": 1070,
     "y": 100,
     "wires": []
   },
@@ -97,7 +118,7 @@
     "active": true,
     "complete": "error",
     "targetType": "msg",
-    "x": 290,
+    "x": 370,
     "y": 180,
     "wires": []
   }
