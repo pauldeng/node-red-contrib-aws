@@ -1,8 +1,12 @@
 # Node-RED nodes for AWS
 
-This project gives Node-RED nodes for Amazon Web Services. The nodes use the AWS SDK for JavaScript v3. They need Node-RED 5 or newer and Node.js 24 or newer.
+Node-RED nodes for Amazon Web Services on the AWS SDK for JavaScript v3, with an extensible architecture: each AWS service is its own package.
 
-Each AWS service has its own package and its own palette node. You install only the services that you use. All service nodes share one configuration node, `aws3-config`.
+- **One package for each service.** Each AWS service has its own package and its own palette node. You install only the services that you use.
+- **One shared core.** All service nodes share one configuration node, `aws3-config`, and its credentials, retries, and clients.
+- **Add a service.** A new service package is one runtime file and one editor file on the public API `registerService` of the core package. You can write it in your own repository. The [service package guide](docs/SERVICE_PACKAGE.md) tells how to write, test, and publish it.
+
+The nodes need Node-RED 5 or newer and Node.js 24 or newer.
 
 ## Packages
 
