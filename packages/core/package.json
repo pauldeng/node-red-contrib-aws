@@ -14,7 +14,14 @@
   "homepage": "https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/core#readme",
   "keywords": [
     "node-red",
-    "aws"
+    "aws",
+    "aws-sdk",
+    "aws-sdk-v3",
+    "amazon-web-services",
+    "extensible",
+    "aws-config",
+    "credentials",
+    "sdk-client"
   ],
   "main": "index.js",
   "exports": {

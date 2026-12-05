@@ -1,6 +1,15 @@
 {
   "name": "node-red-contrib-aws-monorepo",
   "description": "Node-RED nodes for AWS on SDK v3, with an extensible architecture: each AWS service is its own package",
+  "keywords": [
+    "node-red",
+    "aws",
+    "aws-sdk",
+    "aws-sdk-v3",
+    "amazon-web-services",
+    "extensible",
+    "monorepo"
+  ],
   "private": true,
   "license": "MIT",
   "engines": {

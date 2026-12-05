@@ -15,7 +15,13 @@
   "keywords": [
     "node-red",
     "aws",
-    "dynamodb"
+    "aws-sdk",
+    "aws-sdk-v3",
+    "amazon-web-services",
+    "dynamodb",
+    "database",
+    "nosql",
+    "documentclient"
   ],
   "engines": {
     "node": ">=24"

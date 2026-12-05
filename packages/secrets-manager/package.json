@@ -15,7 +15,12 @@
   "keywords": [
     "node-red",
     "aws",
-    "secrets-manager"
+    "aws-sdk",
+    "aws-sdk-v3",
+    "amazon-web-services",
+    "secrets-manager",
+    "secrets",
+    "security"
   ],
   "engines": {
     "node": ">=24"
