@@ -113,6 +113,9 @@ module.exports = function registerTestRoute(RED) {
         const origin = req.headers.origin;
         if (origin !== undefined && URL.parse(origin)?.host !== req.headers.host) return fail(res, 403, "BAD_ORIGIN");
         if (!req.is("application/json")) return fail(res, 415, "BAD_CONTENT_TYPE");
+        // A compressed body is refused: the declared length would not be the size of the parsed body.
+        const encoding = req.headers["content-encoding"];
+        if (encoding !== undefined && encoding.toLowerCase() !== "identity") return fail(res, 415, "BAD_CONTENT_TYPE");
         const length = Number(req.headers["content-length"]);
         if (!(length >= 0)) return fail(res, 400, "BAD_REQUEST");
         if (length > MAX_BODY) return fail(res, 413, "TOO_LARGE");

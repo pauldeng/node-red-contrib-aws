@@ -3,6 +3,7 @@
 // The validation cases (INVALID_CONFIG, NO_CONFIG) latch before any call and need no AWS, so they run in `none` too.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const { gzipSync } = require("node:zlib");
 const http = require("node:http");
 const path = require("node:path");
 const { once } = require("node:events");
@@ -790,6 +791,15 @@ test("test connection: rejects other content types, a foreign Origin, a big or u
     ["foreign Origin", post(nr, body, { headers: { origin: "http://evil.example" } }), 403, "BAD_ORIGIN"],
     ["Origin null", post(nr, body, { headers: { origin: "null" } }), 403, "BAD_ORIGIN"],
     ["over 16 kB", post(nr, { ...body, region: "x".repeat(17_000) }), 413, "TOO_LARGE"],
+    [
+      "gzip body",
+      post(nr, body, {
+        headers: { "content-encoding": "gzip" },
+        raw: gzipSync(JSON.stringify({ ...body, region: "" })),
+      }),
+      415,
+      "BAD_CONTENT_TYPE",
+    ],
     ["no Content-Length", post(nr, body, { stream: true }), 400, "BAD_REQUEST"],
     ["region is a number", post(nr, { ...body, region: 5 }), 400, "BAD_REQUEST"],
     ["unknown field", post(nr, { ...body, extra: "x" }), 400, "BAD_REQUEST"],

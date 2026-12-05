@@ -17,14 +17,15 @@ const isFn = (v) => typeof v === "function";
 // The debug line logs a code only when it has the shape of an error code. A code from an SDK error or a third-party
 // run can carry text from a response. The code in msg.error.code is not changed.
 const safeCode = (code) => (/^[A-Za-z0-9_.]{1,64}$/.test(code) ? code : "ERROR");
-const isContainer = (v) => Array.isArray(v) || isPlainObject(v);
+const isContainer = (v) =>
+  !types.isProxy(v) && ((Array.isArray(v) && !types.isProxy(Object.getPrototypeOf(v))) || isPlainObject(v));
 const isData = (d) => d !== undefined && "value" in d;
 
 // The result is written into message data only. Each parent on the path is an own data property that holds a plain
-// object or an array. A missing parent is created ({}). The slot is an own writable data property, or it is new in an
+// object or an array. A missing parent is created: [] when the next segment is an index (a number), else {}. The slot is an own writable data property, or it is new in an
 // extensible parent that has no inherited value of that name (an array also needs a writable length for an index past
-// the end). Anything else is INVALID_INPUT.
-// dry: only check, create nothing. A missing parent is checked as the new {} that the write creates, so every later
+// the end; the length of an array is never a slot). Anything else is INVALID_INPUT.
+// dry: only check, create nothing. A missing parent is checked as the new [] or {} that the write creates, so every later
 // segment is checked too. The real write then cannot fail after it created a parent. The write is read back through
 // the own data descriptor.
 function assign(msg, parts, path, value, dry) {
@@ -33,6 +34,7 @@ function assign(msg, parts, path, value, dry) {
     for (const [i, key] of parts.entries()) {
       const last = i === parts.length - 1;
       const own = Object.getOwnPropertyDescriptor(obj, key);
+      if (last && Array.isArray(obj) && key === "length") throw new Error();
       if (own) {
         if (!isData(own) || (last ? !own.writable : !isContainer(own.value))) throw new Error();
       } else {
@@ -40,7 +42,8 @@ function assign(msg, parts, path, value, dry) {
         if (Array.isArray(obj) && key >= obj.length && !Object.getOwnPropertyDescriptor(obj, "length").writable)
           throw new Error();
       }
-      if (!last) obj = own ? own.value : dry ? {} : (obj[key] = {});
+      const fresh = () => (typeof parts[i + 1] === "number" ? [] : {});
+      if (!last) obj = own ? own.value : dry ? fresh() : (obj[key] = fresh());
       else if (!dry) {
         obj[key] = value;
         const now = Object.getOwnPropertyDescriptor(obj, key);
@@ -138,7 +141,14 @@ function registerService(RED, spec) {
       svc = resolveServiceSettings(config, node.credentials, RED.util);
       op.validate?.(config);
     } catch (err) {
-      latched = isAwsNodeError(err) ? err : new AwsNodeError("INVALID_CONFIG", "Invalid node configuration");
+      // A copy with plain data: an error whose message is a getter cannot fail every later message.
+      let message = "Invalid node configuration";
+      try {
+        if (isAwsNodeError(err)) message = String(err.message);
+      } catch {
+        // keep the static message
+      }
+      latched = new AwsNodeError(isAwsNodeError(err) ? err.code : "INVALID_CONFIG", message);
       node.status({ fill: "red", shape: "ring", text: latched.code });
       lastStatusCode = latched.code;
     }
@@ -146,6 +156,16 @@ function registerService(RED, spec) {
     if (!latched) node.status({});
 
     // The status shows the code of the last failure. node.status() runs only when the code changes.
+
+    // done() can throw when Node-RED cannot clone the message for a Catch or Complete node: log it and go on.
+    const settle = (done, error) => {
+      try {
+        if (error) done(error);
+        else done();
+      } catch {
+        node.error("The message could not be delivered.");
+      }
+    };
     const showError = (error) => {
       if (error.code === lastStatusCode) return;
       lastStatusCode = error.code;
@@ -179,11 +199,12 @@ function registerService(RED, spec) {
           queue.splice(0, head);
           head = 0;
         }
+        // before start: a job that sends back into the node at once can fill the queue again, and warns again
+        if (full && queued() === 0) {
+          full = false;
+          node.warn("The queue is empty again.");
+        }
         start(job);
-      }
-      if (full && !closing && queued() === 0) {
-        full = false;
-        node.warn("The queue is empty again.");
       }
     };
 
@@ -236,13 +257,13 @@ function registerService(RED, spec) {
         if ("error" in outcome) throw outcome.error;
         assign(msg, svc.outParts, svc.outProp, outcome.result); // a run result is passed as-is
         outcomeCode = "OK";
-        if (lastStatusCode !== null) {
-          lastStatusCode = null;
-          node.status({});
-        }
         deliver = () => {
           try {
             send(msg);
+            if (lastStatusCode !== null) {
+              lastStatusCode = null;
+              node.status({});
+            }
           } catch (err) {
             const error = toAwsNodeError(err);
             outcomeCode = error.code;
@@ -255,15 +276,24 @@ function registerService(RED, spec) {
         if (isClosed()) return;
         const error = timedOut(err, entry) ?? toAwsNodeError(err);
         outcomeCode = error.code;
-        showError(error);
-        deliver = () => done(error);
+        deliver = () => {
+          showError(error);
+          done(error);
+        };
       } finally {
         clearTimeout(timer);
         inflight.delete(entry);
         active--;
         pump();
+        // pump() can start a job that begins a close: then this message ends like any other closed one
+        if (closing) {
+          outcomeCode = "CLOSED";
+          deliver = () => done();
+        }
         try {
           deliver();
+        } catch {
+          node.error("The message could not be delivered."); // as in settle(): never an unhandled rejection
         } finally {
           // after deliver, so the code is the one done() got (a throwing send changes it)
           node.debug(
@@ -277,13 +307,13 @@ function registerService(RED, spec) {
 
     node.on("input", (msg, send, done) => {
       // Node-RED removes input listeners only after the async close ends, so an input can arrive during close.
-      if (closing) return done();
+      if (closing) return settle(done);
       const settled = Promise.withResolvers();
       const job = { msg, send, done, queuedAt: Date.now(), settled };
       const reject = (error) => {
         node.debug(`${op ? config.operation : "invalid"} ${safeCode(error.code)} 0 ms, queued 0 ms`);
         showError(error);
-        done(error);
+        settle(done, error);
         settled.resolve();
       };
       if (latched)
@@ -303,7 +333,7 @@ function registerService(RED, spec) {
       closing = true;
       try {
         for (const job of queue.splice(head)) {
-          job.done(); // dropped without Catch, like an in-flight message
+          settle(job.done); // dropped without Catch, like an in-flight message
           job.settled.resolve();
         }
         head = 0;

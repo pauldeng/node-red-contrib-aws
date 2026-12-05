@@ -38,5 +38,12 @@ This package has the `aws3-config` node and the `registerService` function for s
 - Added the README. It has the install steps. After an install with the Palette Manager, restart Node-RED.
 - A service node that starts with a valid configuration clears its status. Before, the red status of an earlier error stayed on the canvas after a deploy that fixed the node, because Node-RED keeps the last status of a restarted node.
 - Fixed: a result path with a missing parent and an inherited name (for example `payload.toString`) now gives `INVALID_INPUT` before the AWS call. Before, the call ran and the node then failed to write the result.
+- Fixed: a missing parent before an index (for example `rows[0].item`) is now a new array, as `RED.util.setMessageProperty` makes it. Before, it was an object with the key `0`.
+- Fixed: the `length` of an array as the result path (for example `rows.length`) now gives `INVALID_INPUT` before the AWS call.
+- Fixed: the input check calls no getter (also not `Symbol.toStringTag`) and no proxy trap. A proxy, an object with a proxied prototype, or a module namespace as input or on a path gives `INVALID_INPUT`.
+- Fixed: an error whose getters throw still ends the message once with `AWS_ERROR`. An `AwsNodeError` is trusted only when its name and code are own data properties. If `done()` itself throws, the node logs an error instead of an unhandled rejection.
+- Fixed: a close that starts while a message is delivered stops its send. The message ends with `done()` only.
+- The node clears the red status only after `send()` succeeds.
+- The button Test connection refuses a compressed request body (`BAD_CONTENT_TYPE`).
 - Fixed: a service node frees its concurrency slot before it sends the message on. A message that comes back into the node at once is no longer rejected. With `queueLimit` 0, a rejected message no longer logs a full queue and an empty queue.
 - The test route answers `BUSY` with a different message when 4 tests are running in total.

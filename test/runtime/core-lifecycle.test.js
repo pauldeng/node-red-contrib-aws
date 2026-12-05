@@ -118,12 +118,18 @@ for (const type of ["nodes", "full"]) {
       const [sock] = await connected;
       const closed = once(sock, "close", { signal: AbortSignal.timeout(10_000) });
       const mark = nr.debugLog.length;
+      const logMark = nr.lines.length;
       // "nodes": only the bh node is modified (table), catch/debug stay alive and would show a Catch message.
       // "full": every node restarts.
       await nr.deploy(flow({ table: type === "nodes" ? "t2" : "t1", timeout: "30" }), type);
       await closed;
       await siblingWorks();
       assert.deepEqual(strayAfter(mark), [], "no Catch and no output for the aborted message");
+      // close in budget: Node-RED logs "Error stopping node: Close timed out" when a close misses its time limit
+      assert.deepEqual(
+        nr.lines.slice(logMark).filter((l) => l.includes("Error stopping node")),
+        [],
+      );
     },
   );
 }

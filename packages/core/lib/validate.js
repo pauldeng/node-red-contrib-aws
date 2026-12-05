@@ -1,4 +1,5 @@
 "use strict";
+const { types } = require("node:util");
 const { AwsNodeError } = require("./errors");
 
 // Editor number inputs are saved as strings. undefined/null/"" -> def; a number or numeric string in range ->
@@ -18,10 +19,19 @@ function parseNumber(value, { name, min, max, integer = false, def }) {
 }
 
 // Cross-realm plain object: a Function-node object comes from a vm sandbox with its own Object.prototype.
+// It calls no getter (no toString, so no Symbol.toStringTag) and no proxy trap.
 function isPlainObject(v) {
-  if (Object.prototype.toString.call(v) !== "[object Object]") return false;
+  if (
+    typeof v !== "object" ||
+    v === null ||
+    types.isProxy(v) ||
+    types.isModuleNamespaceObject(v) ||
+    types.isArgumentsObject(v) ||
+    Array.isArray(v)
+  )
+    return false;
   const proto = Object.getPrototypeOf(v);
-  return proto === null || Object.getPrototypeOf(proto) === null;
+  return proto === null || (!types.isProxy(proto) && Object.getPrototypeOf(proto) === null);
 }
 
 const nonEmpty = (v) => typeof v === "string" && v.trim() !== "";

@@ -131,6 +131,7 @@ test("a destination that is not message data is INVALID_INPUT before the operati
     "a non-extensible parent and a new key": ["out.res", { payload: {}, out: Object.preventExtensions({}) }],
     "an array with a non-writable length": ["a[1]", { payload: {}, a: fixedLength }],
     "a typed array": ["a[0]", { payload: {}, a: new Uint8Array(1) }],
+    "the length of an array": ["a.length", { payload: {}, a: [1] }],
     "a class instance": ["a.res", { payload: {}, a: new Box() }],
     "a function": ["a.res", { payload: {}, a() {} }],
     "a string": ["out.res", { payload: {}, out: "text" }],
@@ -162,4 +163,122 @@ test("a missing parent and an inherited name below it: INVALID_INPUT before the 
     assert.deepEqual(msg, {}, `${outProp}: no parent is created`);
   }
   assert.equal(received.length, before, "no operation ran");
+});
+
+test("a missing parent before an index is a new array, as RED.util.setMessageProperty makes it", async () => {
+  behaviour = () => "r";
+  const msg = { payload: {} };
+  const { run, sent } = start(make({ aws: "c", operation: "op", outProp: "rows[0].item" }), msg);
+  await run;
+  assert.equal(sent.length, 1);
+  assert.ok(Array.isArray(msg.rows));
+  assert.deepEqual(msg.rows, [{ item: "r" }]);
+});
+
+test("the input check calls no getter and no proxy trap", async () => {
+  let reads = 0;
+  const tagged = {};
+  Object.defineProperty(tagged, Symbol.toStringTag, { get: () => (reads++, "Object"), enumerable: false });
+  const proxy = new Proxy({}, new Proxy({}, { get: () => () => (reads++, undefined) })); // every trap counts
+  const before = received.length;
+  for (const payload of [tagged, proxy]) {
+    const { run, calls } = start(make({ aws: "c", operation: "op" }), { payload });
+    await run;
+    assert.equal(calls[0][0].code, "INVALID_INPUT");
+  }
+  assert.equal(reads, 0, "no getter and no trap ran");
+  assert.equal(received.length, before, "no operation ran");
+});
+
+test("an error whose getters throw still ends the message once with AWS_ERROR", async () => {
+  const bad = new Error("x");
+  Object.defineProperty(bad, "code", {
+    get() {
+      throw new Error("getter");
+    },
+  });
+  Object.defineProperty(bad, "name", {
+    get() {
+      throw new Error("getter");
+    },
+  });
+  behaviour = () => {
+    throw bad;
+  };
+  const { run, sent, calls } = start(make({ aws: "c", operation: "op" }));
+  await run;
+  assert.equal(sent.length, 0);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0][0] instanceof AwsNodeError);
+  assert.equal(calls[0][0].code, "AWS_ERROR");
+});
+
+test("an error named AwsNodeError with a getter for its code is not trusted: AWS_ERROR, done once", async () => {
+  const fake = new Error("x");
+  fake.name = "AwsNodeError";
+  Object.defineProperty(fake, "code", {
+    get() {
+      throw new Error("getter");
+    },
+  });
+  behaviour = () => {
+    throw fake;
+  };
+  const { run, calls } = start(make({ aws: "c", operation: "op" }));
+  await run;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0].code, "AWS_ERROR");
+});
+
+test("a proxied prototype, a revoked proxy, a module namespace and an arguments object are not message data", async () => {
+  let traps = 0;
+  const counting = new Proxy({}, { get: () => () => (traps++, null) });
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const ns = await import("data:text/javascript,export let result = 1;");
+  const before = received.length;
+  const cases = [
+    [{}, { payload: Object.create(new Proxy({}, counting)) }],
+    [{ inProp: "nested.payload" }, { nested: revoked }],
+    [{ outProp: "out.result" }, { payload: {}, out: ns }],
+    [{ outProp: "rows[0]" }, { payload: {}, rows: Object.setPrototypeOf([], new Proxy(Array.prototype, counting)) }],
+    [{}, { payload: (function () { return arguments; })() }], // prettier-ignore
+  ];
+  for (const [props, msg] of cases) {
+    const { run, calls } = start(make({ aws: "c", operation: "op", ...props }), msg);
+    await run;
+    assert.equal(calls[0][0].code, "INVALID_INPUT", JSON.stringify(props));
+  }
+  assert.equal(traps, 0, "no proxy trap ran");
+  assert.equal(received.length, before, "no operation ran");
+});
+
+test("a latched error whose message is an inherited getter still fails each message once", async () => {
+  class Odd extends AwsNodeError {
+    get message() {
+      throw new Error("getter");
+    }
+  }
+  const latchMake = setup(
+    {
+      type: "aws3-latch",
+      client: class {},
+      operations: {
+        op: {
+          run: () => ({}),
+          validate: () => {
+            throw new Odd("INVALID_CONFIG");
+          },
+        },
+      },
+    },
+    { c: cfgNode },
+  );
+  const node = latchMake({ aws: "c", operation: "op" });
+  for (let i = 0; i < 2; i++) {
+    const { run, calls } = start(node);
+    await run;
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0].code, "INVALID_CONFIG");
+  }
 });

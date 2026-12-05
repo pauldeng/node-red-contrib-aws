@@ -459,3 +459,90 @@ test("send() that throws: one done(err), red status and a debug line with the er
   assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: code });
   assert.ok(node.logs.at(-1).startsWith(`op ${code} `), node.logs.at(-1));
 });
+
+test("a close that a queued job begins: the message before it is not sent and ends with done() only", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1 });
+  const first = start(node, msgOf(1));
+  impl = () => {
+    node.handlers.close(false, () => {}); // the job that pump() starts begins a close at once
+    return ignoresSignal();
+  };
+  const second = start(node, msgOf(2));
+  requests[0].release();
+  await first.run;
+  await second.run;
+  assert.equal(first.sent.length, 0, "no send after the close began");
+  assert.deepEqual(first.calls, [[]]);
+  assert.match(
+    node.logs.find((l) => l.startsWith("op ")),
+    /^op CLOSED /,
+  );
+});
+
+test("two send() failures in a row: the red status is not cleared between them", async () => {
+  impl = async () => ({});
+  const node = make({ aws: "c", operation: "op" });
+  const boom = () => {
+    throw new Error("downstream");
+  };
+  for (let i = 0; i < 2; i++) await node.handlers.input({ payload: {} }, boom, () => {});
+  assert.deepEqual(node.statuses, [{}, { fill: "red", shape: "ring", text: "AWS_ERROR" }]);
+});
+
+test("queue warnings stay paired when a dequeued job sends back into the node at once", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 1 });
+  const a = start(node, msgOf(1));
+  start(node, msgOf(2)); // queued
+  await start(node, msgOf(3)).run; // QUEUE_FULL: full
+  let reentered = false;
+  impl = () => {
+    if (!reentered) {
+      reentered = true;
+      start(node, msgOf(4)); // queued again at once
+      start(node, msgOf(5)); // QUEUE_FULL: full again
+    }
+    return ignoresSignal();
+  };
+  requests[0].release();
+  await a.run;
+  assert.deepEqual(node.warnings, [
+    "The queue is full. New messages fail with QUEUE_FULL.",
+    "The queue is empty again.",
+    "The queue is full. New messages fail with QUEUE_FULL.",
+  ]);
+  await node.handlers.close(false, () => {}); // ends the held jobs and their timers
+});
+
+test("a done() that throws is logged, never an unhandled rejection", async () => {
+  impl = async () => ({});
+  const node = make({ aws: "c", operation: "op" });
+  await node.handlers.input(
+    { payload: {} },
+    () => {},
+    () => {
+      throw new Error("cannot clone for Catch");
+    },
+  );
+  assert.deepEqual(node.errors, ["The message could not be delivered."]);
+});
+
+test("close: a queued done() that throws does not stop the drain or the abort", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1 });
+  const active = start(node, msgOf(1));
+  node.handlers.input(
+    msgOf(2),
+    () => {},
+    () => {
+      throw new Error("cannot clone for Complete");
+    },
+  );
+  const last = start(node, msgOf(3));
+  await node.handlers.close(false, () => {});
+  assert.deepEqual(last.calls, [[]], "the next queued message still ends");
+  assert.ok(requests.length === 1 && signals.at(-1).aborted, "the active request is aborted");
+  await active.run;
+  assert.deepEqual(node.errors, ["The message could not be delivered."]);
+});
