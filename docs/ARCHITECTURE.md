@@ -51,7 +51,7 @@ packages/core/            @pauldeng/node-red-contrib-aws
   lib/run.js              registerService: the code that processes the input of every service node.
   lib/convert.js          normalize.
   lib/errors.js           AwsNodeError and the error classification.
-  lib/validate.js         parseNumber and the checks of the configuration node.
+  lib/validate.js         parseNumber and the checks of the configuration node and of the core properties of a service node.
   lib/client-config.js    The SDK client config: credential provider, role, retry settings.
   lib/test-connection.js  The admin route of the button Test connection.
   nodes/aws3-config.*     The configuration node (runtime and editor).
@@ -82,16 +82,16 @@ The core package exports five items and a test kit. The module is CommonJS.
 An operation has exactly one of `command` or `run`:
 
 - `command`: the core package runs `client.send(new command(input), { abortSignal })` and applies `normalize`.
-- `run({ client, input, config, node, signal })`: an async function. Its return value is `msg.payload` as it is.
+- `run({ client, input, config, node, signal })`: an async function. Its return value is the output property of the message (default `msg.payload`) as it is.
 
 An operation can also have these keys:
 
-- `fields`: maps a node property to an input key. The core package fills only an input key that is `undefined`, and only from a non-empty string. Fields belong to one operation, so a hidden value never reaches another operation.
+- `fields`: maps a node property to an input key. A non-empty string in the node property is the resource lock (refer to "Resource lock"). If the input key is `undefined`, the core package fills it from the node property. Fields belong to one operation, so a hidden value never reaches another operation.
 - `validate(config)`: runs one time in the node constructor for the selected operation. The node latches a thrown `AwsNodeError` like any start error. DynamoDB uses it for `allPages` and `maxPages`. Secrets Manager uses it for `output` and `parseJson`.
 
 The core package never uses `instanceof` on an `@aws-sdk/*` or `@smithy/*` class. A service package with its own SDK copy still works.
 
-The editor contract: the configuration node type is `aws3-config`. A service node has `defaults.aws = { type: "aws3-config", required: true }`. The core package reads the properties `aws`, `operation`, and `timeout`. The core package has no editor API. Authors copy `templates/service-node.html`. In each editor file, one `OPERATIONS` table (operation to the rows that it shows) drives the `operation` validator, the options of the select (built in `oneditprepare`), and the show and hide of the rows.
+The editor contract: the configuration node type is `aws3-config`. A service node has `defaults.aws = { type: "aws3-config", required: true }`. The core package reads the properties `aws`, `operation`, and `timeout`. It also reads the core properties `maxConcurrent`, `queueLimit`, `inProp`, `outProp`, `allowOverride`, `credSource`, and `profile`, and the credentials `accessKeyId`, `secretAccessKey`, and `sessionToken`. A package that does not have them in its editor works: the core package uses the defaults. The core package has no editor API. Authors copy `templates/service-node.html`. In each editor file, one `OPERATIONS` table (operation to the rows that it shows) drives the `operation` validator, the options of the select (built in `oneditprepare`), and the show and hide of the rows.
 
 A service package lists the core package in `peerDependencies` with the range `^0.1.0`. Its `dependencies` list the `@aws-sdk/client-*` packages that it needs. The packages of this repository pin them to an exact version. A third-party package can use a caret range.
 
@@ -148,6 +148,7 @@ The route `POST aws3-config/test` of `RED.httpAdmin` has the permission `flows.w
 - The admin app of Node-RED has parsed the body already (up to `apiMaxLength`), so the size check uses the declared length.
 - The route of a node is in a sub-app that Node-RED mounts after the body parsers. A body that is not valid JSON, or larger than `apiMaxLength`, fails in the parser. The route cannot catch this. Node-RED then sends its own error page, as for every admin route. Outside production, the page can show a short part of the body to the sender.
 - The server resolves each whole-value `${NAME}` in a field or in a credential (`accessKeyId`, `secretAccessKey`, `sessionToken`) with `RED.util.evaluateNodeProperty(value, "env", node)`. It does this only with a deployed node of the type `aws3-config` with the same id. Node-RED then reads the variable through the global flow, and the setting `envVarExcludes` applies. For another id, the field gives a static `INVALID_CONFIG` that tells the user to deploy the configuration node first. An unset or empty variable gives `INVALID_CONFIG`. The profile is read only in the mode `profile`.
+- Test connection does not work for a configuration node that is in a subflow. The deployed node has a different id, so `${NAME}` values and stored secrets do not resolve.
 - The dialog sends the password fields as `__PWRD__` (the Node-RED placeholder for a saved password) when the user did not change them. The server then reads `credentials` of the deployed `aws3-config` node (the values that the deploy uses). It never changes them. A value of `has_<name>: true` with an empty value has the same meaning.
 - The server validates with `resolveSettings`, makes one temporary `STSClient`, and calls `GetCallerIdentity` with a limit of 10 seconds. It always destroys the client. At most one test for each config id and 4 tests in total run (`BUSY`, 429). The message of an error of the SDK, of the credential provider, or of the endpoint never goes to the response. Only a static `INVALID_CONFIG` text of the validation can. The result is `ok` only if the account has 12 digits and the ARN is an `iam` or `sts` ARN of the form `arn:<partition>:(iam|sts)::<12 digits>:<resource>`. Any other response gives `AWS_ERROR`.
 - The response has `Cache-Control: no-store`. It is `{ ok: true, account, arn }` or `{ ok: false, code, message }`. The message is static text of this project. It never contains SDK text, a secret, or the endpoint. The server never logs or echoes the request.
@@ -160,7 +161,8 @@ The configuration node owns the SDK clients until it closes:
 - It keeps one credential provider (`fromNodeProviderChain()` for the mode `chain`, `fromIni({ profile })` for the mode `profile`). The mode `profile` never uses the credentials of the host environment. A role wraps the provider.
 - It creates a raw client for each client class on first use. It keeps one wrapped client for each node type. Two node types with different `wrapClient` functions on one client class never get the same client.
 - It writes a debug line when it creates or destroys a client. The line has the class name only.
-- When it closes, it sets a `closing` flag, calls `destroy()` on each raw client, and clears both caches. A failed `destroy()` logs a warning, and the other clients still close. A `client()` call after this point throws `NO_CONFIG`.
+- A service node with its own credentials gets its own clients (refer to "Per-node credentials"). They have the same lifecycle rules as the shared clients.
+- When it closes, it sets a `closing` flag, calls `destroy()` on each raw client (shared and per node), and clears the caches. A failed `destroy()` logs a warning, and the other clients still close. A `client()` call after this point throws `NO_CONFIG`.
 
 A redeploy of the configuration node makes new clients. The service nodes cancel their own in-flight messages when they close.
 
@@ -169,24 +171,50 @@ A redeploy of the configuration node makes new clients. The service nodes cancel
 Each service node processes each input message in this order:
 
 1. If the node close has started, the node calls `done()` and does nothing else.
-2. The node makes one `AbortController` for the message. It starts a timer for the time limit. The `timeout` property sets the limit in seconds, from 1 to 900. The default is 30.
-3. The node throws the latched start error, if there is one. Then it checks `msg.payload`. A missing or `null` payload becomes `{}`. Any other value must be a plain object, or the message fails with `INVALID_INPUT`. The check works across Node.js `vm` realms, because Function node objects come from a sandbox. The node makes a shallow copy of the payload and fills the `fields`.
-4. The node gets the client from the configuration node and runs the operation with the signal of the controller.
-5. The node races the work against the cancel signal. A credential fetch or code of a `run` operation can disregard the signal. The race makes sure that the time limit and a close always end the message. The work that loses the race cannot cause an unhandled rejection.
-6. On success, the node sets `msg.payload`, clears an error status, calls `send(msg)`, and calls `done()`. Other message properties remain as they are.
-7. On failure, the node calls `done(err)`. It passes the original message and does not change it.
+2. If the node has a latched start error, the node calls `done(err)` at once. A node with a bad configuration does not use the queue.
+3. If fewer than `maxConcurrent` messages run, the message starts. Otherwise it waits in the queue (refer to "Queue"). A full queue fails the message with `QUEUE_FULL`.
+4. When the message starts, the node makes one `AbortController` and starts a timer for the time limit. The `timeout` property sets the limit in seconds, from 1 to 900. The default is 30. The time that a message waits in the queue is not part of the limit.
+5. The node reads the input from `msg[inProp]` (default `payload`). A missing or `null` value becomes `{}`. Any other value must be a plain object, or the message fails with `INVALID_INPUT`. The check works across Node.js `vm` realms, because Function node objects come from a sandbox. The node makes a shallow copy of the input and applies the `fields` (refer to "Resource lock").
+6. The node gets the client from the configuration node and runs the operation with the signal of the controller.
+7. The node races the work against the cancel signal. A credential fetch or code of a `run` operation can disregard the signal. The race makes sure that the time limit and a close always end the message. The work that loses the race cannot cause an unhandled rejection.
+8. On success, the node writes the result to `msg[outProp]` (default `payload`), clears an error status, calls `send(msg)`, and calls `done()`. Other message properties remain as they are.
+9. On failure, the node calls `done(err)`. It passes the original message and does not change it.
 
 Each input ends one time, with `done()` or `done(err)`.
+
+### Queue
+
+Each node has `maxConcurrent` (integer from 1 to 1000, default 10) and `queueLimit` (integer from 0 to 100000, default 1000). A message that arrives when `maxConcurrent` messages run goes to a FIFO queue (an array). When a message ends, the next message in the queue starts. A message that arrives when the queue has `queueLimit` messages fails at once with `QUEUE_FULL`. The node passes the original message to `done(err)`.
+
+- The queue belongs to the node. It does not limit the SDK socket pool, and it does not limit other nodes.
+- With `queueLimit` 0, a message fails when all slots are busy.
+- The node writes one `warn` log line when the queue becomes full, and one when it is empty again. It does not write a line for each message.
+- The node writes one `debug` log line for each message. The line has the operation, the code of the result (`OK` or the error code), the run time in milliseconds, and the queue time in milliseconds. It never has an input, an output, a credential, or a resource name.
+- The queue holds messages in memory. The messages are lost when Node-RED stops. A close ends each queued message with `done()` and no Catch.
+
+### Resource lock
+
+For each key of `fields`, the lock compares the message with the node property. If the node property is a non-empty string, and the input has a key that is not `undefined` and not equal to the node property, the message fails with `INVALID_INPUT`. The error message names the key (for example `TableName`). It never contains the value. The property `allowOverride` (default `false`) turns the lock off. The value in the message then wins. An empty node property takes the value from the message.
+
+The lock applies only to the keys of `fields`. The batch and transact operations of DynamoDB name the tables inside the input (`RequestItems`, `TransactItems`). The core package does not parse them, so the lock does not apply to them. Use an AWS IAM policy to limit these operations.
+
+The default of `allowOverride` is a change for existing flows. Before the lock, a message value always won.
+
+### Per-node credentials
+
+The property `credSource` selects the credentials of a node: `config` (default), `profile` (with the property `profile`), or `keys` (the credentials `accessKeyId`, `secretAccessKey`, and `sessionToken` of the service node). The region, the endpoint, the retry settings, and the role of the `aws3-config` node still apply. The node validates the values with the rules of `aws3-config` (`resolveCredentials` in `lib/validate.js`). An error latches at startup.
+
+The `aws3-config` node makes and owns the client of such a node: `client(spec, { nodeId, profile | credentials })`. It keeps the clients for each node id. The service node calls `release(nodeId)` when it closes, after its messages end. The configuration node destroys the client then. When the configuration node closes, it destroys all clients. The call `client(spec)` with one argument is the shared client, as before.
 
 ### Close
 
 When Node-RED stops a service node, the node sets a `closing` flag and cancels each in-flight message. Those messages end with `done()`. They do not call `send`, do not change the status, and do not reach a Catch node. An input that arrives during the close ends with `done()`.
 
-The close does not wait for a blocked call, because of the race in step 5.
+The close does not wait for a blocked call, because of the race in step 7. The queued messages end with `done()` first. They never start.
 
 ### Concurrency and status
 
-Messages run at the same time on the SDK socket pool. The order of the output messages can differ from the order of the input messages.
+Up to `maxConcurrent` messages run at the same time. The queue starts the other messages in the order that they arrived, but the order of the output messages can differ from the order of the input messages.
 
 The node calls `node.status()` only when the error code changes. A new error code gives a red ring with the code. The first success after an error clears the status. A start error shows its code at once, and the status remains until you deploy the node again.
 
@@ -209,7 +237,8 @@ The codes that the packages define are:
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | `NO_CONFIG`      | Core. No configuration node, or the configuration node is closed.                                 |
 | `INVALID_CONFIG` | Core and service nodes. A property is not valid.                                                  |
-| `INVALID_INPUT`  | Core. `msg.payload` is not a plain object.                                                        |
+| `INVALID_INPUT`  | Core. The input property is not a plain object, or the message has another resource (the lock).   |
+| `QUEUE_FULL`     | Core. The queue has `queueLimit` messages.                                                        |
 | `TIMEOUT`        | Core. The time limit ended.                                                                       |
 | `PAGE_LIMIT`     | DynamoDB. A query or scan has more pages than Max pages.                                          |
 | `PARSE_ERROR`    | Secrets Manager. Output is `value`, Parse JSON is on, and the secret is binary or not valid JSON. |
@@ -225,7 +254,7 @@ The node wraps the client with `DynamoDBDocumentClient.from(raw, { marshallOptio
 - `get`, `put`, `update`, and `delete` are `command` operations. The operations `query` and `scan` are `run` operations. All six have the field `table` for `TableName`.
 - The batch and transact operations have no field. The batch operations remove only `$metadata`, so `UnprocessedItems` and `UnprocessedKeys` keep their Sets. A retry then writes the same DynamoDB types. The node does not retry.
 - With All pages on, `query` and `scan` use their own request loop. They start at the `ExclusiveStartKey` of the input and keep its `Limit` as the page size. The SDK paginators can replace these values, so the node does not use them. The result is `{ Items, Count, ScannedCount }`. `Items` is not present if no page has `Items`. Max pages is an integer from 1 to 1000. The default is 10. `PAGE_LIMIT` is the error if a `LastEvaluatedKey` remains after the last page.
-- The node keeps all items of all pages in memory. The help text warns about this.
+- The node converts each page when it arrives and keeps only the converted items. It keeps all items of all pages in memory. The help text warns about this.
 - Limits: the SDK rejects a JavaScript `Number` outside the safe integer range on write (use `BigInt`). On read, it returns an integer outside this range as `BigInt` and fails on a decimal or exponent outside this range. Outside the batch operations, a `Set` reads back as an array. The SDK rejects a `Date` value.
 
 ### aws3-secrets-manager

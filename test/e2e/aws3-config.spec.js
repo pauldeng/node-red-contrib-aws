@@ -195,6 +195,23 @@ test("validators in the open dialog: a saved credMode that is not valid is marke
   await E.closeDialog(page, { save: false, config: true });
 });
 
+test("validators in the open dialog: an imported array credMode is invalid and sends nothing", async ({ page }) => {
+  await nr.deploy([
+    E.TAB,
+    { ...E.CONFIG, credMode: ["chain"] },
+    E.service("aws3-dynamodb", "ddb1", { operation: "get" }),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openConfig(page, "aws3-config", "cfg1");
+  await E.hasError(page, `#${P}-credMode`);
+  let sent = false;
+  await page.route("**/aws3-config/test", (route) => ((sent = true), route.abort()));
+  await page.locator("#aws3-config-test").click();
+  await expect(page.locator("#aws3-config-test-result")).toContainText("Select a valid credential mode");
+  expect(sent).toBe(false);
+  await E.closeDialog(page, { save: false, config: true });
+});
+
 test("validators in the open dialog: an imported false is not replaced by the default", async ({ page }) => {
   await nr.deploy([
     E.TAB,
@@ -360,7 +377,6 @@ test.describe("against LocalStack or AWS", () => {
   test.skip(Boolean(skip), skip);
   let target;
   test.beforeAll(async () => {
-    test.setTimeout(180_000); // starts LocalStack when AWS_ENDPOINT_URL is not set
     target = await startTarget();
   });
   test.afterAll(async () => {

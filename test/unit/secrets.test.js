@@ -172,7 +172,7 @@ function prepare(saved, { operation = "getSecretValue", output }) {
     if (sel === "#node-input-output") return element("output");
     if (sel === "#node-input-parseJson") return { prop: (_name, v) => (state.parseChecked = v) };
     if (sel === ".aws3-sm-parse") return { toggle: (show) => (state.parseShown = show) };
-    return { toggle: () => {} }; // the other rows and the option element
+    return { toggle() {}, prop() {}, typedInput() {}, val() {}, on() {} }; // the other controls and rows
   };
   loadDef($).oneditprepare.call({ operation: "getSecretValue", ...saved });
   return state;

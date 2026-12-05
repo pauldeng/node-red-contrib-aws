@@ -78,6 +78,18 @@ The module is CommonJS.
 
 The node reads three saved properties: `aws` (the configuration node), `operation`, and `timeout`. The timeout is in seconds, from 1 to 900. The default is 30.
 
+Core also provides these properties for every service node. You do not write runtime code for them:
+
+| Property            | Meaning                                                                                                                                                                                                                                                                    | Default   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `maxConcurrent`     | Integer from 1 to 1000. The number of messages that run at the same time. More messages wait in a FIFO queue.                                                                                                                                                              | 10        |
+| `queueLimit`        | Integer from 0 to 100000. A message that arrives when the queue is full fails with `QUEUE_FULL`.                                                                                                                                                                           | 1000      |
+| `inProp`, `outProp` | The `msg` property paths for the input and the result. A path that is not valid gives `INVALID_CONFIG`. This includes a `[msg.x]` part and the names `__proto__`, `constructor`, and `prototype`. If core cannot write the result, the message fails with `INVALID_INPUT`. | `payload` |
+| `allowOverride`     | Boolean. If it is `false`, a message cannot give another value for a key of `fields` than the node property (`INVALID_INPUT`).                                                                                                                                             | `false`   |
+| `credSource`        | `config` (the credentials of the `aws3-config` node), `profile` (with `profile`), or `keys` (the credentials `accessKeyId`, `secretAccessKey`, `sessionToken` of the service node).                                                                                        | `config`  |
+
+The three credentials are Node-RED credentials. Core registers them for your type. The editor must declare them too (refer to "The editor part"). A package that does not have these properties in its editor works. Core uses the defaults. The lock is on, so a node of such a package that has `fields` rejects a message with another value. The lock does not apply to input that names resources inside it (for example `RequestItems`). The `API_VERSION` stays 1, because these properties are optional.
+
 Validation: `registerService` checks the spec before it registers the node type. A spec that is not valid is an error of the author, not of the user. `registerService` throws a `TypeError` when Node-RED loads the package. The message names the bad key, for example `registerService: operations.get needs exactly one of command or run, and it must be a function`. These cases throw:
 
 - `type` is not a non-empty string.
@@ -94,13 +106,13 @@ Each operation has exactly one of `command` or `run`.
 
 `command` is an SDK command class. The core package sends `new command(input)` and passes a cancel signal. It removes `$metadata` from the response and converts it with `normalize`. The result is `msg.payload`.
 
-`run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is `msg.payload` as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background.
+`run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is the output property (`msg.payload` by default) as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background.
 
-The `input` is a copy of `msg.payload`. If `msg.payload` is missing or `null`, `input` is `{}`. If `msg.payload` is not a plain object, the message fails with `INVALID_INPUT`. The `config` is the saved properties of the node.
+The `input` is a copy of the input property (`msg.payload` by default). If it is missing or `null`, `input` is `{}`. If it is not a plain object, the message fails with `INVALID_INPUT`. The `config` is the saved properties of the node.
 
 Each operation can also have these keys:
 
-- `fields`: an object that maps a node property to an input key, for example `{ resourceId: "ResourceId" }`. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. Fields belong to one operation, so a hidden field never reaches another operation.
+- `fields`: an object that maps a node property to an input key, for example `{ resourceId: "ResourceId" }`. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation.
 - `validate(config)`: runs one time when the node starts. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values.
 
 ### Helpers
@@ -115,7 +127,8 @@ Each input message ends one time. If the operation fails, the core package calls
 
 - `NO_CONFIG`: the node has no `aws3-config` node, or the configuration node is closed.
 - `INVALID_CONFIG`: a property is not valid, for example an unknown `operation` or a `timeout` that is not in range.
-- `INVALID_INPUT`: `msg.payload` is not a plain object.
+- `INVALID_INPUT`: the input property (default `msg.payload`) is not a plain object, or the message has another value for a key of `fields` (the lock).
+- `QUEUE_FULL`: the queue of the node is full. Core throws it. Your code does not.
 - `TIMEOUT`: the time limit ended.
 
 For an error from AWS, the code is the AWS error name, for example `ResourceNotFoundException`. For a network error, the code is the system code, for example `ECONNREFUSED`. If the error has no code, the code is `AWS_ERROR`. Add your own codes only with `AwsNodeError`. The DynamoDB package uses `PAGE_LIMIT`, and the Secrets Manager package uses `PARSE_ERROR`.
@@ -135,6 +148,9 @@ Copy `templates/service-node.html` from the core package. It is in the installed
 - For a checkbox, set it with `prop("checked", this.option === true)`. Node-RED checks a checkbox for each saved value that is not empty, also for the string `"false"`.
 - Write the help text in the same file. List each operation, its input keys, and a link to the AWS API reference. The link has the form `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`. If an operation has no input key, write "Input: none". List the error codes.
 - Use the same rules in the editor and in the runtime. For `timeout`, the range is 1 to 900.
+- Keep the core properties of the template: `maxConcurrent`, `queueLimit`, `inProp`, `outProp`, `allowOverride` (only if an operation has `fields`), `credSource`, and `profile` in `defaults`, with their default values and the same validators. Declare the `credentials` `accessKeyId` (text), `secretAccessKey` (password), and `sessionToken` (password) next to `defaults`. Do not put them in `defaults`.
+- Keep the rows of the template with these ids: `node-input-maxConcurrent`, `node-input-queueLimit`, `node-input-inProp`, `node-input-outProp`, `node-input-allowOverride` (the row has the class of the resource row, so that it shows with the resource), `node-input-credSource`, `node-input-profile`, `node-input-accessKeyId`, `node-input-secretAccessKey`, and `node-input-sessionToken`. Show the profile row only for `credSource` `profile`, and the three key rows only for `keys`. In `oneditprepare`, make the two property fields `typedInput({ types: ["msg"] })`.
+- Write the help for each field, as in the template. If a package has one core property, it must have all of them, because a half update is a mistake.
 
 ## The example flow
 
@@ -166,7 +182,7 @@ Add these `devDependencies` and a `test` script to `package.json`:
 
 The kit is the subpath `@pauldeng/node-red-contrib-aws/test-kit`. It has these functions:
 
-- `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that the core properties (`name`, `aws`, `operation`, `timeout`) and each `fields` property are in `defaults`. A relative path is relative to the current directory.
+- `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It also checks the core properties: the credentials are not in `defaults`. If the package has one core property, it must have all of them (with the default values, the credentials, and the row ids in the template). It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that the core properties (`name`, `aws`, `operation`, `timeout`) and each `fields` property are in `defaults`. A relative path is relative to the current directory.
 - `loadEditorDef(htmlFile, $)`: runs the editor script with a fake `RED` and returns the node definition. `$` is an optional fake jQuery. Use it to test your own validators and `oneditprepare`.
 - `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns the helpers `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
 - `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Pass what the child process needs in `env` of `startNodeRed`.

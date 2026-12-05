@@ -157,7 +157,7 @@ test("maxPages validator: the open dialog operation and All pages checkbox win o
 
 // oneditprepare with a fake jQuery that records the checkbox and the row visibility.
 function prepare(saved, operation) {
-  const state = { operation, options: [], checked: undefined, maxShown: undefined, handlers: [] };
+  const state = { operation, options: [], checked: undefined, maxShown: undefined, handlers: [], rows: {} };
   const $ = (sel) => {
     if (sel === "#node-input-operation") {
       return {
@@ -173,7 +173,14 @@ function prepare(saved, operation) {
       };
     }
     if (sel === ".aws3-dynamodb-maxpages") return { toggle: (show) => (state.maxShown = show) };
-    return { toggle: () => {} };
+    if (sel === "#node-input-credSource") {
+      return {
+        val: (v) => (v === undefined ? state.source : void (state.source = v)),
+        on: (_e, fn) => state.handlers.push(fn),
+      };
+    }
+    if (sel.startsWith(".aws3-dynamodb-")) return { toggle: (show) => (state.rows[sel] = show) };
+    return { toggle() {}, prop() {}, typedInput() {}, val() {}, on() {} };
   };
   loadDef($).oneditprepare.call({ operation, ...saved });
   return state;

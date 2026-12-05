@@ -24,6 +24,7 @@ The node stores the region, an optional endpoint, the credentials, and the retry
 - **Role ARN, External ID, Session name:** Optional. The node assumes the role with the credentials of the selected mode.
 - **Max attempts, Retry mode:** The retry settings of every client. The defaults are 3 and `standard`.
 - **Environment variables:** The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. Node-RED replaces it at deploy. An unset variable gives `INVALID_CONFIG`.
+- **Credentials of one node:** A service node uses these credentials by default. In the service node, you can select a named profile or access keys for this node only. The region, the endpoint, the retry settings, and the role still come from this node. The node keeps a separate client for it and destroys the client when the service node stops.
 - **Test connection:** The button in the dialog calls `GetCallerIdentity` with the values of the dialog. Read [Security](https://github.com/pauldeng/node-red-contrib-aws/blob/main/SECURITY.md) before you use it in production.
 
 ## API for service package authors

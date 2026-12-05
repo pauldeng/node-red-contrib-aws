@@ -2,7 +2,7 @@
 // T3d code order with a fake RED: close first, AwsNodeError code, timeout, then the generic rules.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
+const { once, EventEmitter } = require("node:events");
 const { registerService, AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
 const configModule = require("../../packages/core/nodes/aws3-config");
 
@@ -12,10 +12,15 @@ const adminStub = { httpAdmin: { post() {} }, auth: { needsPermission: () => () 
 function setup(spec, configs) {
   let Ctor;
   const RED = {
+    util: require("@node-red/util").util,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.statuses = [];
+        node.logs = [];
+        node.warnings = [];
+        node.debug = (m) => node.logs.push(m);
+        node.warn = (m) => node.warnings.push(m);
         node.on = (ev, fn) => (node.handlers[ev] = fn);
         node.status = (s) => node.statuses.push(s);
       },
@@ -248,4 +253,192 @@ test("aws3-config close: a destroy() that throws does not leak the other clients
   assert.deepEqual(destroyed, ["good"]);
   assert.equal(warnings.length, 1);
   assert.throws(() => node.client({ type: "good", client: Good }), { code: "NO_CONFIG" });
+});
+
+// The queue. The fake client holds each request until the test releases it; every request is an event.
+function held() {
+  const requests = [];
+  const events = new EventEmitter();
+  impl = (command) => {
+    const gate = Promise.withResolvers();
+    requests.push({ n: command.input.n, release: (v = {}) => gate.resolve(v) });
+    events.emit("request");
+    return gate.promise;
+  };
+  const nth = async (i) => {
+    while (requests.length <= i) await once(events, "request");
+    return requests[i];
+  };
+  return { requests, nth };
+}
+const msgOf = (n) => ({ payload: { n } });
+
+test("queue: maxConcurrent in flight, FIFO wait, QUEUE_FULL for the rest, warn on the change only", async () => {
+  const { requests, nth } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: "2", queueLimit: 2 });
+  const runs = [1, 2, 3, 4, 5, 6].map((n) => start(node, msgOf(n)));
+  assert.deepEqual(
+    requests.map((r) => r.n),
+    [1, 2],
+    "only two requests in flight",
+  );
+  for (const r of runs.slice(4)) {
+    await r.run;
+    assert.equal(r.calls[0][0].code, "QUEUE_FULL");
+    assert.ok(r.calls[0][0] instanceof AwsNodeError);
+    assert.equal(r.sent.length, 0);
+  }
+  assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "QUEUE_FULL" });
+  assert.equal(node.warnings.length, 1, "one warning for the full queue, not one for each message");
+  assert.equal(
+    node.logs.filter((l) => l.startsWith("op QUEUE_FULL")).length,
+    2,
+    "a debug line for each rejected message",
+  );
+  requests[0].release();
+  await runs[0].run;
+  assert.equal((await nth(2)).n, 3, "the first message in the queue is the next");
+  assert.equal(requests.length, 3, "one finished, one started");
+  requests[1].release();
+  requests[2].release();
+  assert.equal((await nth(3)).n, 4);
+  assert.equal(node.warnings.length, 2, "one warning when the queue is empty again");
+  requests[3].release();
+  await Promise.all(runs.slice(0, 4).map((r) => r.run));
+  for (const r of runs.slice(0, 4)) assert.deepEqual(r.calls, [[]]);
+  assert.equal(node.warnings.length, 2);
+  assert.ok(node.logs.some((l) => /^op OK \d+ ms, queued \d+ ms$/.test(l)));
+});
+
+test("queue: queueLimit 0 fails at once when all slots are busy", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
+  const one = start(node, msgOf(1));
+  const two = start(node, msgOf(2));
+  await two.run;
+  assert.equal(two.calls[0][0].code, "QUEUE_FULL");
+  requests[0].release();
+  await one.run;
+  assert.deepEqual(one.calls, [[]]);
+});
+
+test("queue: the time limit starts when the message leaves the queue", async () => {
+  const { requests, nth } = held();
+  const limits = [];
+  const { setTimeout: st } = globalThis;
+  globalThis.setTimeout = (fn, ms, ...a) => (ms === 7000 && limits.push(requests.length), st(fn, ms, ...a));
+  try {
+    const node = make({ aws: "c", operation: "op", maxConcurrent: 1, timeout: "7" });
+    const one = start(node, msgOf(1));
+    const two = start(node, msgOf(2));
+    assert.equal(limits.length, 1, "one timer while the second message waits");
+    requests[0].release();
+    await one.run;
+    await nth(1);
+    assert.deepEqual(limits, [0, 1], "the second timer starts after the first request finished");
+    requests[1].release();
+    await two.run;
+  } finally {
+    globalThis.setTimeout = st;
+  }
+});
+
+test("queue: close drops the queued messages with done() only and aborts the one in flight", async () => {
+  const { requests } = held();
+  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 2 });
+  const runs = [1, 2, 3].map((n) => start(node, msgOf(n)));
+  const closed = Promise.withResolvers();
+  node.handlers.close(false, closed.resolve);
+  await closed.promise;
+  await Promise.all(runs.map((r) => r.run));
+  for (const r of runs) {
+    assert.deepEqual(r.calls, [[]], "done() with no error, once");
+    assert.equal(r.sent.length, 0);
+  }
+  assert.equal(requests.length, 1, "a queued message never starts");
+  assert.equal(node.warnings.length, 1, "the warning for the full queue only: a close is not a drain");
+  assert.deepEqual(node.statuses, []);
+});
+
+test("aws3-config: a node with its own credentials gets its own client, destroyed on release and on close", () => {
+  let Ctor;
+  const RED = {
+    ...adminStub,
+    nodes: {
+      createNode(node) {
+        node.handlers = {};
+        node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.debug = () => {};
+      },
+      registerType: (_t, ctor) => (Ctor = ctor),
+    },
+  };
+  configModule(RED);
+  const node = new Ctor({ region: "eu-west-1", maxAttempts: "5" });
+  const destroyed = [];
+  class A {
+    constructor(config) {
+      this.config = config;
+    }
+    destroy() {
+      destroyed.push(this.config.credentials.accessKeyId ?? "shared");
+    }
+  }
+  const spec = { type: "a", client: A };
+  const shared = node.client(spec);
+  const keys = { accessKeyId: "AKIA1", secretAccessKey: "s" };
+  const mine = node.client(spec, { nodeId: "n1", credentials: keys });
+  assert.notEqual(mine, shared);
+  assert.equal(node.client(spec, { nodeId: "n1", credentials: keys }), mine, "cached for the node");
+  assert.notEqual(node.client(spec, { nodeId: "n2", credentials: keys }), mine, "one client for each node");
+  assert.deepEqual(
+    [mine.config.region, mine.config.maxAttempts, mine.config.credentials],
+    ["eu-west-1", 5, keys],
+    "region and retry settings of the config node, own keys",
+  );
+  assert.equal(
+    typeof node.client({ ...spec, client: A }, { nodeId: "n3", profile: "dev" }).config.credentials,
+    "function",
+  );
+  assert.throws(() => node.client(spec, { credentials: keys }), TypeError, "no nodeId");
+  assert.throws(() => node.client(spec, { nodeId: "", credentials: keys }), TypeError, "empty nodeId");
+  node.release("n1");
+  node.release("n1"); // a second release is safe
+  assert.deepEqual(destroyed, ["AKIA1"], "only the client of that node");
+  node.handlers.close();
+  assert.equal(destroyed.length, 4, "close destroys the shared client and the other own clients");
+  node.release("n2"); // after close: nothing left
+  assert.equal(destroyed.length, 4);
+});
+
+test("aws3-config: a role wraps the per-node credentials, and the credentials of the config node do not leak", () => {
+  let Ctor;
+  const RED = {
+    ...adminStub,
+    nodes: {
+      createNode(node, config) {
+        node.on = () => {};
+        node.debug = () => {};
+        node.credentials = config.creds;
+      },
+      registerType: (_t, ctor) => (Ctor = ctor),
+    },
+  };
+  configModule(RED);
+  const cfg = { region: "eu-west-1", credMode: "keys", creds: { accessKeyId: "AKIACFG", secretAccessKey: "c" } };
+  class A {
+    constructor(config) {
+      this.config = config;
+    }
+  }
+  const spec = { type: "a", client: A };
+  const keys = { accessKeyId: "AKIA1", secretAccessKey: "s" };
+  assert.deepEqual(new Ctor(cfg).client(spec).config.credentials, cfg.creds, "the shared client has the config keys");
+  const own = new Ctor(cfg).client(spec, { nodeId: "n1", credentials: keys });
+  assert.deepEqual(own.config.credentials, keys, "own keys, not the config keys");
+  const profile = new Ctor(cfg).client(spec, { nodeId: "n2", profile: "dev" });
+  assert.equal(typeof profile.config.credentials, "function", "own profile, not the config keys");
+  const role = "arn:aws:iam::123456789012:role/r";
+  const wrapped = new Ctor({ ...cfg, roleArn: role }).client(spec, { nodeId: "n3", credentials: keys });
+  assert.equal(typeof wrapped.config.credentials, "function", "the role of the config node wraps the own keys");
 });

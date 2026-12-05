@@ -51,7 +51,12 @@ before(async () => {
     });
     const doc = DynamoDBDocumentClient.from(t.ddb);
     for (const n of [1, 2, 3, 4, 5])
-      await doc.send(new PutCommand({ TableName: qtbl, Item: { pk: "p", sk: `s${n}`, n } }));
+      await doc.send(
+        new PutCommand({
+          TableName: qtbl,
+          Item: { pk: "p", sk: `s${n}`, n, tags: new Set(["a"]), bin: new Uint8Array([n]) },
+        }),
+      );
   }
   stub = http.createServer((req, res) => {
     const chunks = [];
@@ -140,6 +145,41 @@ test(
   },
 );
 
+test(
+  "lock: a message cannot name another table unless Allow override is on; the same table is accepted",
+  portable,
+  async () => {
+    const scan = { ConsistentRead: true, Limit: 1 };
+    const same = await call("scan", { ...scan, TableName: tbl });
+    assert.equal(same.error, undefined);
+    const other = await call("scan", { ...scan, TableName: qtbl });
+    assert.equal(other.error.code, "INVALID_INPUT");
+    assert.ok(!other.error.message.includes(qtbl), "the message names the key, not the value");
+    assert.match(other.error.message, /TableName/);
+    const over = await call("scan", { ...scan, TableName: qtbl }, { node: { allowOverride: true } });
+    assert.equal(over.payload.Items.length, 1, "the table of the message wins");
+  },
+);
+
+test(
+  "Read from and Write to: the input and the result use other msg properties; payload stays as it is",
+  portable,
+  async () => {
+    const put = 'msg.req = { Item: { id: "io1", n: 7 } };\nmsg.payload = "keep";\nreturn msg;';
+    const node = { inProp: "req", outProp: "out.res" };
+    const stored = await call("put", undefined, { func: put, node });
+    assert.deepEqual([stored.payload, stored.out.res], ["keep", {}]);
+    const get = 'msg.req = { Key: { id: "io1" }, ConsistentRead: true };\nreturn msg;';
+    assert.deepEqual((await call("get", undefined, { func: get, node })).out.res.Item, { id: "io1", n: 7 });
+    const bad = await call("get", undefined, { func: get, node: { inProp: "req..x" } });
+    assert.equal(bad.error.code, "INVALID_CONFIG");
+    // The write to outProp fails because msg.out is not an object: INVALID_INPUT, not a silent success.
+    const scalar = await call("get", undefined, { func: `msg.out = "text";\n${get}`, node });
+    assert.equal(scalar.error.code, "INVALID_INPUT");
+    assert.ok(scalar.error.message.includes("out.res"));
+  },
+);
+
 const query = { KeyConditionExpression: "pk = :p", ExpressionAttributeValues: { ":p": "p" }, ConsistentRead: true };
 const sks = (payload) => payload.Items.map((i) => i.sk);
 
@@ -151,7 +191,7 @@ test(
       ["query", { ...query, Limit: 2 }],
       ["scan", { Limit: 2, ConsistentRead: true }],
     ]) {
-      const { payload } = await call(operation, { ...input, TableName: qtbl });
+      const { payload } = await call(operation, { ...input, TableName: qtbl }, { node: { table: qtbl } });
       assert.deepEqual(sks(payload), ["s1", "s2"], operation);
       assert.equal(payload.Count, 2);
       assert.deepEqual(payload.LastEvaluatedKey, { pk: "p", sk: "s2" });
@@ -172,6 +212,14 @@ test(
       assert.equal(all.ScannedCount, 5);
       assert.equal("LastEvaluatedKey" in all, false);
       assert.equal("$metadata" in all, false);
+      for (const item of all.Items) {
+        assert.deepEqual(item.tags, ["a"], "a Set of every page is an array");
+        assert.deepEqual(
+          [item.bin.type, item.bin.data],
+          ["Buffer", [item.n]],
+          "a Uint8Array of every page is a Buffer",
+        );
+      }
 
       const from = { ...input, Limit: 2, ExclusiveStartKey: { pk: "p", sk: "s2" } };
       const rest = (await call(operation, from, { node: { table: qtbl, allPages: true } })).payload;
@@ -212,7 +260,7 @@ test(
   async () => {
     for (const operation of ["query", "scan"]) {
       const input = { ...(operation === "query" ? query : { ConsistentRead: true }), Limit: 5 };
-      const single = await call(operation, { ...input, TableName: qtbl });
+      const single = await call(operation, { ...input, TableName: qtbl }, { node: { table: qtbl } });
       assert.equal(single.payload.Count, 5, operation);
       assert.deepEqual(single.payload.LastEvaluatedKey, { pk: "p", sk: "s5" }, `${operation}: key at exactly Limit`);
       const one = await call(operation, input, { node: { table: qtbl, allPages: true, maxPages: "1" } });
@@ -316,7 +364,7 @@ test(
 );
 
 test("maxPages is validated at startup, only for allPages", portable, async () => {
-  const send = (node) => call("query", { ...query, TableName: qtbl }, { node });
+  const send = (node) => call("query", { ...query, TableName: qtbl }, { node: { table: qtbl, ...node } });
   for (const maxPages of ["0", "1001", "1.5", "abc"]) {
     const out = await send({ allPages: true, maxPages });
     assert.equal(out.error.code, "INVALID_CONFIG", `maxPages=${maxPages}`);

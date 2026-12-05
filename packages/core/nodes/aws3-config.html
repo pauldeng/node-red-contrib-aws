@@ -85,6 +85,11 @@
         const unset = (v) => v === undefined || v === null || v === "";
         if (unset(this.credMode)) $("#node-config-input-credMode").val("chain");
         if (unset(this.retryMode)) $("#node-config-input-retryMode").val("standard");
+        // A saved value that is not allowed (also an array, which .val() would select) shows as invalid.
+        const allowed = { credMode: ["chain", "profile", "keys"], retryMode: ["standard", "adaptive"] };
+        for (const name of Object.keys(allowed)) {
+          if (!unset(this[name]) && !allowed[name].includes(this[name])) $("#node-config-input-" + name).val(null);
+        }
         const val = (name) => $("#node-config-input-" + name).val() ?? "";
         const show = () => {
           $(".aws3-config-keys").toggle(val("credMode") === "keys");

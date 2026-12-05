@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { registerService, AwsNodeError, parseNumber } = require("@pauldeng/node-red-contrib-aws");
-const { resolveSettings, substituteEnv } = require("../../packages/core/lib/validate");
+const { resolveSettings, resolveServiceSettings, substituteEnv } = require("../../packages/core/lib/validate");
 
 const opts = { name: "timeout", min: 1, max: 900, def: 30 };
 const invalidConfig = (fn) => assert.throws(fn, { code: "INVALID_CONFIG", name: "AwsNodeError" });
@@ -103,6 +103,71 @@ test("resolveSettings: retry, profile and role settings", () => {
   for (const props of bad) invalidConfig(() => resolveSettings({ region: "r", ...props }));
 });
 
+const util = require("@node-red/util").util;
+test("resolveServiceSettings: defaults, accepted and rejected values; static messages", () => {
+  const keys = { accessKeyId: "id", secretAccessKey: "secret", sessionToken: " tok " };
+  const ok = (config, creds) => resolveServiceSettings(config, creds, util);
+  assert.deepEqual(ok({}), {
+    maxConcurrent: 10,
+    queueLimit: 1000,
+    inProp: "payload",
+    outProp: "payload",
+    allowOverride: false,
+    own: undefined,
+  });
+  for (const unset of [undefined, null, ""]) {
+    assert.deepEqual(
+      ok({ maxConcurrent: unset, queueLimit: unset, inProp: unset, credSource: unset }).queueLimit,
+      1000,
+    );
+  }
+  assert.deepEqual(ok({ credSource: "profile", profile: " dev " }).own, { profile: "dev" });
+  assert.deepEqual(ok({ credSource: "keys", profile: "${UNSET}" }, keys).own, {
+    credentials: { accessKeyId: "id", secretAccessKey: "secret", sessionToken: "tok" },
+  });
+  assert.equal(ok({ credSource: "config", profile: "${UNSET}" }, keys).own, undefined, "a hidden profile is ignored");
+  assert.equal(ok({ allowOverride: true }).allowOverride, true);
+  const accepted = [
+    { maxConcurrent: 1 },
+    { maxConcurrent: " 1000 " },
+    { queueLimit: "0" },
+    { queueLimit: 100000 },
+    { inProp: "a.b[0]", outProp: "msg.x" },
+  ];
+  for (const config of accepted) assert.doesNotThrow(() => ok(config), JSON.stringify(config));
+  const rejected = [
+    [{ maxConcurrent: 0 }, "maxConcurrent"],
+    [{ maxConcurrent: 1001 }, "maxConcurrent"],
+    [{ maxConcurrent: "2.5" }, "maxConcurrent"],
+    [{ maxConcurrent: true }, "maxConcurrent"],
+    [{ queueLimit: -1 }, "queueLimit"],
+    [{ queueLimit: 100001 }, "queueLimit"],
+    [{ inProp: "a b" }, "inProp"],
+    [{ inProp: "payload." }, "inProp"],
+    [{ outProp: 5 }, "outProp"],
+    [{ outProp: ["x"] }, "outProp"],
+    [{ allowOverride: "false" }, "allowOverride"],
+    [{ allowOverride: 1 }, "allowOverride"],
+    [{ credSource: "KEYS" }, "credSource"],
+    [{ credSource: 5 }, "credSource"],
+    [{ credSource: "profile" }, "profile is required"],
+    [{ credSource: "profile", profile: "${DEV}" }, "profile refers to an environment variable"],
+    [{ credSource: "profile", profile: " ${DEV}" }, "profile refers to an environment variable"],
+    [{ credSource: "keys" }, "access key ID and secret access key are required"],
+  ];
+  for (const [config, text] of rejected) {
+    assert.throws(
+      () => ok(config, { accessKeyId: "", secretAccessKey: "s" }),
+      (err) => {
+        assert.equal(err.code, "INVALID_CONFIG", JSON.stringify(config));
+        assert.ok(err.message.includes(text), err.message);
+        assert.ok(!err.message.includes("DEV"), "no value in the message");
+        return true;
+      },
+    );
+  }
+});
+
 test("resolveSettings: a ${NAME} that Node-RED did not replace is an unset variable, named by field", () => {
   const fields = ["region", "endpoint", "profile", "roleArn", "externalId", "sessionName"];
   for (const field of fields) {
@@ -120,6 +185,18 @@ test("resolveSettings: a ${NAME} that Node-RED did not replace is an unset varia
     }
   }
   assert.equal(resolveSettings({ region: "a${X}b" }).region, "a${X}b"); // only a whole value is a reference
+});
+
+test("resolveSettings: a credential that is still a whole-value ${NAME} is not set; a blank token is optional", () => {
+  for (const field of ["accessKeyId", "secretAccessKey", "sessionToken"]) {
+    const creds = { accessKeyId: "a", secretAccessKey: "b", [field]: "${X}" };
+    invalidConfig(() => resolveSettings({ region: "r", credMode: "keys" }, creds));
+  }
+  const ok = resolveSettings(
+    { region: "r", credMode: "keys" },
+    { accessKeyId: "a", secretAccessKey: "b", sessionToken: "" },
+  );
+  assert.equal(ok.credentials.sessionToken, undefined);
 });
 
 test("substituteEnv: the test request resolves a whole-value ${NAME}; empty and unset fail by field", () => {
@@ -187,10 +264,13 @@ test("resolveSettings: invalid configs, static messages", () => {
 function setup(spec, configs = {}) {
   let Ctor;
   const RED = {
+    util: require("@node-red/util").util,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.statuses = [];
+        node.debug = () => {};
+        node.warn = () => {};
         node.on = (ev, fn) => (node.handlers[ev] = fn);
         node.status = (s) => node.statuses.push(s);
       },
@@ -246,6 +326,11 @@ test("startup: each failure is latched, shown at once, and fails every message",
     [{ aws: "good", operation: "toString" }, "INVALID_CONFIG"],
     [{ aws: "good", operation: "ok", timeout: "0" }, "INVALID_CONFIG"],
     [{ aws: "good", operation: "ok", timeout: 901 }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", maxConcurrent: 0 }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", queueLimit: "-1" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", inProp: "a b" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", allowOverride: "true" }, "INVALID_CONFIG"],
+    [{ aws: "good", operation: "ok", credSource: "keys" }, "INVALID_CONFIG"], // no keys
     [{ aws: "good", operation: "bad" }, "INVALID_CONFIG"],
     [{ aws: "good", operation: "boom" }, "INVALID_CONFIG"],
   ];

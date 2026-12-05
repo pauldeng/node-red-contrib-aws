@@ -31,7 +31,7 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 - In `aws3-config`: the region is empty. The endpoint is not an http or https URL, or it has a user name, a password, a query, or a fragment. The credential mode is not `chain`, `profile`, or `keys`. The mode `profile` has no profile. The mode `keys` has no access key ID or no secret key.
 - In `aws3-config`: the Role ARN, the External ID, or the Session name does not have the AWS format. Max attempts is not an integer from 1 to 10. Retry mode is not `standard` or `adaptive`.
 - In `aws3-config`: a field that is only `${NAME}` refers to an environment variable that is not set. The error message names the field, not the variable. Set the variable in the environment of the Node-RED process, or in the environment variables of the flow, and restart Node-RED or deploy again. Text with spaces around `${NAME}` is not replaced. A variable that is set and empty is the same as an empty field. For the field Region, this gives "region is required".
-- In a service node: the operation is not known. The timeout is not a number from 1 to 900.
+- In a service node: the operation is not known. The timeout is not a number from 1 to 900. Concurrency is not an integer from 1 to 1000. Queue limit is not an integer from 0 to 100000. Read from or Write to is not a `msg` property path. Override is not `true` or `false`. Credentials is not `config`, `profile`, or `keys`. The source `profile` has no profile or a `${NAME}` that is not set. The source `keys` has no access key ID or no secret key.
 - In `aws3-dynamodb`: All pages is not `true` or `false`. Max pages is not an integer from 1 to 1000.
 - In `aws3-secrets-manager`: Output is not `value` or `response`. Parse JSON is not `true` or `false`.
 - An imported flow has saved values that the editor would not accept. Imported flows do not run the editor validators.
@@ -47,6 +47,8 @@ The error message does not show the endpoint or a credential. It names the field
 ### Test connection
 
 The button Test connection in the `aws3-config` dialog shows `code: message`. The code is not a `msg.error.code`. The message is fixed text of this project.
+
+Test connection does not work for a configuration node that is in a subflow. The deployed node has a different id, so `${NAME}` values and stored secrets do not resolve.
 
 | Code                                                         | Cause and action                                                                                                                                                                          |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,14 +68,38 @@ If the message of the browser is "The request failed (HTTP 401)", you are not lo
 
 ### INVALID_INPUT
 
-**Meaning:** `msg.payload` is not a plain object.
+**Meaning:** The input of the node is not valid.
 
 **Typical causes:**
 
-- An Inject node sends its default payload. This is a number (a timestamp).
-- The payload is a string, a number, a Boolean, an array, a Buffer, a Date, a Map, a Set, or a class instance.
+- The input property (default `msg.payload`) is not a plain object. An Inject node sends a number (a timestamp) by default. The input can also be a string, a Boolean, an array, a Buffer, a Date, a Map, a Set, or a class instance.
+- The message has a resource (for example `TableName` or `SecretId`) that is not the value in the node. The resource lock is on, because the field Override is off (the default). The error message names the key, but not the value.
 
-**Action:** Set `msg.payload` to an object with the keys of the AWS API, for example `{ "Key": { "id": "42" } }`. A missing or `null` payload is valid. The node then uses `{}`.
+**Action:**
+
+1. For a wrong input, set the input property to an object with the keys of the AWS API, for example `{ "Key": { "id": "42" } }`. A missing or `null` value is valid. The node then uses `{}`.
+2. For the lock, remove the resource from the message and use the field of the node. Or set the field of the node to the same value. Or turn on the field Override in the node.
+3. The lock does not apply to the batch and transact operations of DynamoDB. They name the tables inside the input.
+
+If a flow worked before you updated, the lock can be the cause. Before the lock, the value in the message always won. Turn on Override in the node to get the old behavior.
+
+### QUEUE_FULL
+
+**Meaning:** The node has `Concurrency` messages in progress, and the queue has `Queue limit` messages. The node did not start this message. The node shows the code in a red ring. It writes one warning in the log when the queue becomes full, and one when it is empty again.
+
+**Typical causes:**
+
+- A flow sends more messages than AWS or the network can process (for example a large loop or a fast Inject node).
+- The operations are slow, so the queue stays full.
+
+If a flow worked before you updated, the limits can be the cause. Before, a node had no limit. Now a node runs 10 messages at one time and holds 1000 more in the queue by default.
+
+**Action:**
+
+1. Send fewer messages at one time, or add a Delay or a Rate limit node before the node.
+2. Increase the field Queue limit (up to 100000) if the flow can wait. The queue holds the messages in memory.
+3. Increase the field Concurrency (up to 1000) if AWS and the network can take more requests at one time.
+4. Catch the error and send the message again later.
 
 ### TIMEOUT
 
@@ -188,6 +214,12 @@ Restart Node-RED after each install and each removal of an `aws3-*` package.
 1. Set the Credentials field of `aws3-config` to Access keys.
 2. Enter the access key ID and the secret key. Enter a session token for temporary credentials.
 3. After an import, enter the keys again. Node-RED does not export credentials with a flow.
+
+**Actions for one node with its own credentials:**
+
+1. Set the Credentials field of the service node to Named profile or Access keys. The default is the credentials of the `aws3-config` node.
+2. The node still uses the region, the endpoint, the retry settings, and the role of the `aws3-config` node. A role of that node wraps the credentials of the service node.
+3. For a profile, the Node-RED user must read the profile files. For access keys, enter the access key ID and the secret key. A message cannot change the credentials.
 
 Do not put a secret in a flow, in a Function node, or in a message.
 

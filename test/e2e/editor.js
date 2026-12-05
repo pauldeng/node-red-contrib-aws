@@ -35,6 +35,14 @@ async function gotoEditor(page, nr, theme = "light") {
     const loading = document.querySelector("#red-ui-loading-progress");
     return Boolean(window.RED?.workspaces?.active() && loading && getComputedStyle(loading).display === "none");
   });
+  // The workspace is ready when every node of the active tab has its shape: nodeState reads the badge from it.
+  await page.waitForFunction(() => {
+    let drawn = true;
+    RED.nodes.eachNode((n) => {
+      if (n.z === RED.workspaces.active() && !document.getElementById(n.id)) drawn = false;
+    });
+    return drawn;
+  });
   await expect(page.locator("html")).toHaveClass(theme === "dark" ? /nr-theme-dark/ : /^(?!.*nr-theme-dark)/);
 }
 // Resize the open editor. In the narrow viewport the sidebar takes the width that the edit tray needs: with
@@ -89,6 +97,9 @@ async function setField(page, selector, value) {
   await page.locator(selector).fill(String(value));
   await page.locator(selector).dispatchEvent("change");
 }
+// A typedInput hides its input: set the value through the widget, which fires the change event.
+const setTyped = (page, selector, value) =>
+  page.locator(selector).evaluate((el, v) => $(el).typedInput("value", v).trigger("change"), value);
 const hasError = (page, selector) => expect(page.locator(selector)).toHaveClass(/input-error/);
 const noError = (page, selector) => expect(page.locator(selector)).not.toHaveClass(/input-error/);
 
@@ -114,6 +125,63 @@ async function deployFromEditor(page, nr) {
 }
 // The persisted flow as the admin API returns it.
 const savedFlow = async (nr, id) => (await nr.api("GET", "/flows")).find((n) => n.id === id);
+
+// The core settings that every service dialog has: the validators agree with the runtime rules, and the credential
+// rows follow the Credentials select. `prefix` is "node-input".
+async function checkCoreSettings(page, prefix = "node-input") {
+  const id = (name) => `#${prefix}-${name}`;
+  const run = async (name, cases, set = setField) => {
+    for (const [value, valid] of cases) {
+      await set(page, id(name), value);
+      await (valid ? noError : hasError)(page, id(name));
+    }
+  };
+  await run("maxConcurrent", [
+    ["0", false],
+    ["1001", false],
+    ["1.5", false],
+    ["", true],
+    ["1", true],
+    ["1000", true],
+  ]);
+  await run("queueLimit", [
+    ["-1", false],
+    ["100001", false],
+    ["0", true],
+    ["100000", true],
+    ["", true],
+  ]);
+  for (const name of ["inProp", "outProp"]) {
+    await run(
+      name,
+      [
+        ["a b", false],
+        ["payload.", false],
+        ["__proto__", false],
+        ["a.constructor.prototype", false],
+        ["a[msg.k]", false],
+        ["a[0].b", true],
+        ["req", true],
+      ],
+      setTyped,
+    );
+  }
+  const hidden = { accessKeyId: false, secretAccessKey: false, sessionToken: false, profile: false };
+  await expect(page.locator(id("credSource"))).toHaveValue("config");
+  await expectRows(page, prefix, hidden);
+  await page.selectOption(id("credSource"), "keys");
+  await expectRows(page, prefix, { ...hidden, accessKeyId: true, secretAccessKey: true, sessionToken: true });
+  await page.selectOption(id("credSource"), "profile");
+  await expectRows(page, prefix, { ...hidden, profile: true });
+  await run("profile", [
+    ["", false],
+    ["dev", true],
+    ["${AWS_PROFILE}", true],
+    [" ${AWS_PROFILE}", false],
+  ]);
+  await page.selectOption(id("credSource"), "config"); // a hidden profile never blocks
+  await noError(page, id("profile"));
+}
 
 // Expect each listed row control visible (true) or hidden (false).
 async function expectRows(page, prefix, rows) {
@@ -152,6 +220,8 @@ module.exports = {
   assertNoOverflow,
   settled,
   setField,
+  setTyped,
+  checkCoreSettings,
   hasError,
   noError,
   nodeState,

@@ -23,6 +23,10 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   await page.selectOption(`#${P}-output`, "value");
   await page.setChecked(`#${P}-parseJson`, true);
   await E.setField(page, `#${P}-timeout`, 45);
+  await E.setTyped(page, `#${P}-inProp`, "req");
+  await page.setChecked(`#${P}-allowOverride`, true);
+  await page.selectOption(`#${P}-credSource`, "profile");
+  await E.setField(page, `#${P}-profile`, "ops");
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
 
@@ -36,6 +40,7 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   });
   expect(saved.parseJson).toBe(true);
   expect(Number(saved.timeout)).toBe(45);
+  expect(saved).toMatchObject({ inProp: "req", credSource: "profile", profile: "ops", allowOverride: true });
 
   await E.gotoEditor(page, nr);
   await E.openNode(page, "sm1");
@@ -46,6 +51,10 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   await expect(page.locator(`#${P}-output`)).toHaveValue("value");
   await expect(page.locator(`#${P}-parseJson`)).toBeChecked();
   await expect(page.locator(`#${P}-timeout`)).toHaveValue("45");
+  await expect(page.locator(`#${P}-inProp`)).toHaveValue("req");
+  await expect(page.locator(`#${P}-allowOverride`)).toBeChecked();
+  await expect(page.locator(`#${P}-credSource`)).toHaveValue("profile");
+  await expect(page.locator(`#${P}-profile`)).toHaveValue("ops");
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
 
   // Turn parseJson off: it must save as the boolean false (never the string "false") and reopen unchecked.
@@ -93,6 +102,10 @@ test("per-operation rows, and the timeout validator in the same open dialog", as
       timeout: true,
       name: true,
       secretId: op !== "listSecrets",
+      allowOverride: op !== "listSecrets",
+      maxConcurrent: true,
+      queueLimit: true,
+      credSource: true,
       output: get,
       parseJson: get, // output is value (the default)
     });
@@ -122,6 +135,14 @@ test("per-operation rows, and the timeout validator in the same open dialog", as
     await E.setField(page, timeout, value);
     await (valid ? E.noError(page, timeout) : E.hasError(page, timeout));
   }
+  await E.closeDialog(page, { save: false });
+});
+
+test("validators in the open dialog: the core settings and the credential rows", async ({ page }) => {
+  await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await E.checkCoreSettings(page);
   await E.closeDialog(page, { save: false });
 });
 
@@ -159,6 +180,11 @@ test("validators on saved state: the node shows as invalid in the workspace", as
     ["parseText", { operation: "getSecretValue", output: "value", parseJson: "true" }, "parseJson"],
     ["parseTextResponse", { operation: "getSecretValue", output: "response", parseJson: "true" }, null],
     ["parseTextHidden", { operation: "listSecrets", parseJson: "true" }, null],
+    ["concurrencyBig", { operation: "describeSecret", maxConcurrent: 1001 }, "maxConcurrent"],
+    ["queueNegative", { operation: "describeSecret", queueLimit: -1 }, "queueLimit"],
+    ["outPropBad", { operation: "describeSecret", outProp: "a..b" }, "outProp"],
+    ["overrideText", { operation: "describeSecret", allowOverride: "false" }, "allowOverride"],
+    ["profileEmpty", { operation: "describeSecret", credSource: "profile" }, "profile"],
     ["badOperation", { operation: "bogus" }, "operation"],
     ["noOperation", {}, "operation"],
   ];
@@ -213,6 +239,8 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       output: "value",
       parseJson: true,
       timeout: "30",
+      credSource: "profile", // the dialog with the profile row shown
+      profile: "ops",
     }),
   ]);
   for (const theme of E.THEMES) {

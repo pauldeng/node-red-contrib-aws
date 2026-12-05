@@ -36,6 +36,14 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   await page.setChecked(`#${P}-allPages`, true);
   await E.setField(page, `#${P}-maxPages`, 7);
   await E.setField(page, `#${P}-timeout`, 45);
+  await E.setField(page, `#${P}-maxConcurrent`, 4);
+  await E.setField(page, `#${P}-queueLimit`, 50);
+  await E.setTyped(page, `#${P}-inProp`, "req");
+  await E.setTyped(page, `#${P}-outProp`, "out.res");
+  await page.setChecked(`#${P}-allowOverride`, true);
+  await page.selectOption(`#${P}-credSource`, "keys");
+  await E.setField(page, `#${P}-accessKeyId`, "AKIAE2E");
+  await E.setField(page, `#${P}-secretAccessKey`, "e2e-secret");
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
 
@@ -44,11 +52,28 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   expect(saved.allPages).toBe(true);
   expect(Number(saved.maxPages)).toBe(7);
   expect(Number(saved.timeout)).toBe(45);
+  expect(saved).toMatchObject({ inProp: "req", outProp: "out.res", credSource: "keys", allowOverride: true });
+  expect([Number(saved.maxConcurrent), Number(saved.queueLimit)]).toEqual([4, 50]);
+  // The keys are Node-RED credentials: not in the flow, the secret not even in the credentials API.
+  expect(JSON.stringify(saved)).not.toMatch(/AKIAE2E|e2e-secret/);
+  expect(await nr.api("GET", "/credentials/aws3-dynamodb/ddb1")).toEqual({
+    accessKeyId: "AKIAE2E",
+    has_secretAccessKey: true,
+    has_sessionToken: false,
+  });
 
   await E.gotoEditor(page, nr);
   await E.openNode(page, "ddb1");
   await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
   await expect(page.locator(`#${P}-name`)).toHaveValue("orders reader");
+  await expect(page.locator(`#${P}-maxConcurrent`)).toHaveValue("4");
+  await expect(page.locator(`#${P}-queueLimit`)).toHaveValue("50");
+  await expect(page.locator(`#${P}-inProp`)).toHaveValue("req");
+  await expect(page.locator(`#${P}-outProp`)).toHaveValue("out.res");
+  await expect(page.locator(`#${P}-allowOverride`)).toBeChecked();
+  await expect(page.locator(`#${P}-credSource`)).toHaveValue("keys");
+  await expect(page.locator(`#${P}-accessKeyId`)).toHaveValue("AKIAE2E");
+  await expect(page.locator(`#${P}-secretAccessKey`)).not.toHaveValue(""); // the placeholder of a saved secret
   await expect(page.locator(`#${P}-operation`)).toHaveValue("query");
   await expect(page.locator(`#${P}-table`)).toHaveValue("orders");
   await expect(page.locator(`#${P}-allPages`)).toBeChecked();
@@ -97,6 +122,10 @@ test("per-operation rows: each operation shows only the fields it uses", async (
       timeout: true,
       name: true,
       table: WITH_TABLE.includes(op),
+      allowOverride: WITH_TABLE.includes(op), // the lock is for the fields of the node
+      maxConcurrent: true,
+      queueLimit: true,
+      credSource: true,
       allPages: paged,
       maxPages: false, // allPages is off
     });
@@ -161,6 +190,14 @@ test("validators in the open dialog: timeout and maxPages", async ({ page }) => 
   await E.closeDialog(page, { save: false });
 });
 
+test("validators in the open dialog: the core settings and the credential rows", async ({ page }) => {
+  await nr.deploy(flowOf(ddb({ operation: "get" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "ddb1");
+  await E.checkCoreSettings(page);
+  await E.closeDialog(page, { save: false });
+});
+
 test("validators on saved state: the node shows as invalid in the workspace", async ({ page }) => {
   const n = (id, props) => E.service("aws3-dynamodb", id, props);
   // [id, props, invalid property or null]
@@ -182,6 +219,22 @@ test("validators on saved state: the node shows as invalid in the workspace", as
     ["pagesHiddenOp", { operation: "get", allPages: true, maxPages: "abc" }, null],
     ["allPagesText", { operation: "scan", allPages: "true" }, "allPages"],
     ["allPagesHiddenOp", { operation: "batchGet", allPages: "true" }, null],
+    ["concurrencyZero", { operation: "get", maxConcurrent: 0 }, "maxConcurrent"],
+    ["concurrencyBlank", { operation: "get", maxConcurrent: "", queueLimit: "" }, null],
+    ["queueText", { operation: "get", queueLimit: "many" }, "queueLimit"],
+    ["queueZero", { operation: "get", queueLimit: "0" }, null],
+    ["inPropSpace", { operation: "get", inProp: "a b" }, "inProp"],
+    ["outPropNumber", { operation: "get", outProp: 5 }, "outProp"],
+    ["inPropProto", { operation: "get", inProp: "__proto__" }, "inProp"],
+    ["outPropProto", { operation: "get", outProp: "a.constructor.prototype" }, "outProp"],
+    ["inPropDynamic", { operation: "get", inProp: "a[msg.k]" }, "inProp"],
+    ["inPropZero", { operation: "get", inProp: 0 }, "inProp"],
+    ["sourceArray", { operation: "get", credSource: ["profile"] }, "credSource"],
+    ["overrideText", { operation: "get", allowOverride: "true" }, "allowOverride"],
+    ["sourceUnknown", { operation: "get", credSource: "role" }, "credSource"],
+    ["profileEmpty", { operation: "get", credSource: "profile", profile: "" }, "profile"],
+    ["profileHidden", { operation: "get", credSource: "keys", profile: "" }, null],
+    ["profileVar", { operation: "get", credSource: "profile", profile: "${AWS_PROFILE}" }, null],
     ["badOperation", { operation: "bogus" }, "operation"],
     ["noOperation", {}, "operation"],
   ];
@@ -194,6 +247,13 @@ test("validators on saved state: the node shows as invalid in the workspace", as
       badge: bad !== null,
     });
   }
+  // The dialog does not hide a saved value that is not valid: no default for 0, no selection for an array.
+  await E.openNode(page, "inPropZero");
+  await expect(page.locator(`#${P}-inProp`)).toHaveValue("0");
+  await E.closeDialog(page, { save: false });
+  await E.openNode(page, "sourceArray");
+  await expect(page.locator(`#${P}-credSource`)).toHaveValue("");
+  await E.closeDialog(page, { save: false });
   // A node without operation is invalid, and its label has no "undefined".
   const label = (id) => page.evaluate((id) => RED.utils.getNodeLabel(RED.nodes.node(id)), id);
   expect(await label("noOperation")).toBe("dynamodb");
@@ -215,6 +275,12 @@ test("flow with missing optional properties opens without errors and shows the d
   await expect(page.locator(`#${P}-timeout`)).toHaveValue("");
   await expect(page.locator(`#${P}-timeout`)).toHaveAttribute("placeholder", "30"); // the runtime default
   await E.expectRows(page, P, { table: true, allPages: false, maxPages: false });
+  // The runtime defaults, shown as placeholders and as the select value.
+  await expect(page.locator(`#${P}-maxConcurrent`)).toHaveAttribute("placeholder", "10");
+  await expect(page.locator(`#${P}-queueLimit`)).toHaveAttribute("placeholder", "1000");
+  await expect(page.locator(`#${P}-credSource`)).toHaveValue("config");
+  await expect(page.locator(`#${P}-inProp`)).toHaveValue("payload");
+  await expect(page.locator(`#${P}-outProp`)).toHaveValue("payload");
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { save: false });
   await E.openNode(page, "ddb2");
@@ -230,7 +296,17 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
   await nr.deploy([
     E.TAB,
     { ...E.CONFIG, name: "sandbox" },
-    ddb({ name: "orders reader", operation: "query", table: "orders", allPages: true, maxPages: "5", timeout: "30" }),
+    ddb({
+      name: "orders reader",
+      operation: "query",
+      table: "orders",
+      allPages: true,
+      maxPages: "5",
+      timeout: "30",
+      inProp: "req",
+      outProp: "res",
+      credSource: "keys", // the dialog with every row shown
+    }),
   ]);
   for (const theme of E.THEMES) {
     await E.gotoEditor(page, nr, theme);

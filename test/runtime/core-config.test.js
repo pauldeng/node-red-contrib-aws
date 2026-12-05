@@ -223,6 +223,29 @@ const invalidCases = [
   ["maxAttempts 11", { maxAttempts: "11" }, {}, "INVALID_CONFIG", []],
   ["role ARN not valid", { roleArn: "not-an-arn" }, {}, "INVALID_CONFIG", ["not-an-arn"]],
   ["timeout 0", {}, { timeout: "0" }, "INVALID_CONFIG", []],
+  ["maxConcurrent 0", {}, { maxConcurrent: "0" }, "INVALID_CONFIG", []],
+  ["queueLimit text", {}, { queueLimit: "many" }, "INVALID_CONFIG", []],
+  ["inProp not a property path", {}, { inProp: "a b" }, "INVALID_CONFIG", []],
+  ["inProp with a prototype key", {}, { inProp: "constructor.prototype" }, "INVALID_CONFIG", []],
+  ["outProp with __proto__", {}, { outProp: "a.__proto__" }, "INVALID_CONFIG", []],
+  ["inProp with a dynamic segment", {}, { inProp: "a[msg.k]" }, "INVALID_CONFIG", []],
+  ["allowOverride as text", {}, { allowOverride: "true" }, "INVALID_CONFIG", []],
+  ["credSource unknown", {}, { credSource: "role" }, "INVALID_CONFIG", []],
+  [
+    "credSource keys without a secret key",
+    {},
+    { credSource: "keys", credentials: { accessKeyId: "AKIASVCLEAK", secretAccessKey: "" } },
+    "INVALID_CONFIG",
+    ["AKIASVCLEAK"],
+  ],
+  [
+    "credSource profile with an unset variable",
+    {},
+    { credSource: "profile", profile: "${CFGTEST_UNSET}" },
+    "INVALID_CONFIG",
+    ["CFGTEST_UNSET"],
+    /profile refers to an environment variable that is not set/,
+  ],
   ["timeout text", {}, { timeout: "soon" }, "INVALID_CONFIG", []],
   ["unknown operation", {}, { operation: "nope" }, "INVALID_CONFIG", []],
   ["validate hook throws AwsNodeError", {}, { type: "aws3-test-service", operation: "badHook" }, "INVALID_CONFIG", []],
@@ -369,6 +392,75 @@ test(
   },
 );
 
+// The stub shows which access key signed each request: the node keys, the node profile, or the config keys. Local
+// only: LocalStack accepts any key, so no AWS backend can show the signer. A debug log shows the client lifecycle.
+test(
+  "per-node credentials: the request is signed with the key of the node; its client is destroyed when the node closes",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const dir = await mkdtemp(`${os.tmpdir()}/aws3-own-`);
+    stack.defer(() => rm(dir, { recursive: true, force: true }));
+    const file = `${dir}/credentials`;
+    await writeFile(file, "[nodeprof]\naws_access_key_id = AKIANODEPROFILE\naws_secret_access_key = profile-secret\n");
+    const logging = { console: { level: "debug", metrics: false, audit: false } };
+    const rig = await startNodeRed({ settings: { logging }, env: { AWS_SHARED_CREDENTIALS_FILE: file } });
+    stack.defer(rig.stop);
+    const akids = [];
+    const url = await serve((req, res) => {
+      akids.push(scope(req)?.[0]);
+      req.resume();
+      res.writeHead(200, ddbJson).end("{}");
+    });
+    const cfg = {
+      id: "ownCfg",
+      type: "aws3-config",
+      region: "us-east-1",
+      endpoint: url,
+      credMode: "keys",
+      credentials: { accessKeyId: "AKIACONFIGKEYS", secretAccessKey: "config-secret" },
+    };
+    const nodes = (keysTable) => [
+      tab,
+      cfg,
+      ...["cfg", "keys", "prof"].flatMap((k) => [
+        { id: `${k}inj`, type: "inject", z: "tab1", payload: "{}", payloadType: "json", wires: [[`${k}svc`]] },
+        {
+          id: `${k}svc`,
+          type: "aws3-dynamodb",
+          z: "tab1",
+          aws: "ownCfg",
+          operation: "get",
+          table: k === "keys" ? keysTable : "t1",
+          wires: [[`${k}dbg`]],
+          ...(k === "keys" && {
+            credSource: "keys",
+            credentials: { accessKeyId: "AKIANODEKEYS", secretAccessKey: "node-secret" },
+          }),
+          ...(k === "prof" && { credSource: "profile", profile: "nodeprof" }),
+        },
+        { id: `${k}dbg`, type: "debug", z: "tab1", active: true, complete: "true", wires: [] },
+      ]),
+    ];
+    const signer = async (k) => {
+      akids.length = 0;
+      const seen = rig.waitForDebug((d) => d.id === `${k}dbg`);
+      await rig.inject(`${k}inj`);
+      await seen;
+      return akids.slice();
+    };
+    await rig.deploy(nodes("t1"));
+    assert.deepEqual(await signer("cfg"), ["AKIACONFIGKEYS"], "credSource config: the keys of the config node");
+    assert.deepEqual(await signer("keys"), ["AKIANODEKEYS"], "credSource keys: the keys of the node");
+    assert.deepEqual(await signer("prof"), ["AKIANODEPROFILE"], "credSource profile: the profile of the node");
+    // Only the node with keys changes. Its own client is destroyed. The config node and the two other nodes stay.
+    const after = rig.lines.length;
+    await rig.deploy(nodes("t2"), "nodes");
+    await rig.waitForLog(/AWS client destroyed: DynamoDBClient/, { after });
+    assert.deepEqual(await signer("keys"), ["AKIANODEKEYS"], "a new client for the new node");
+    assert.deepEqual(await signer("cfg"), ["AKIACONFIGKEYS"], "the shared client still works");
+  },
+);
+
 test("${VAR}: Node-RED replaces a whole-value variable in the config before the node reads it", portable, async () => {
   const cfg = { id: "varCfg", type: "aws3-config", region: "${CFGTEST_REGION}", endpoint: "${CFGTEST_ENDPOINT}" };
   await nrChain.deploy([tab, cfg, ...roundTrip("v1", "varCfg")]);
@@ -476,6 +568,20 @@ test(
       assert.equal(bad.body.code, "INVALID_CONFIG");
       assert.match(bad.body.message, /region refers to an environment variable that is empty or not set/);
       assert.ok(!JSON.stringify(bad.body).includes(ref.slice(2, -1)), "the variable name is not echoed");
+      for (const [field, label] of [
+        ["accessKeyId", "access key ID"],
+        ["secretAccessKey", "secret access key"],
+        ["sessionToken", "session token"],
+      ]) {
+        const credentials = { accessKeyId: "a", secretAccessKey: "b", [field]: ref };
+        const res = await post(nr, inputBody({ id: "tcDeployedBad", credentials }));
+        assert.equal(res.body.code, "INVALID_CONFIG");
+        assert.match(
+          res.body.message,
+          new RegExp(`${label} refers to an environment variable that is empty or not set`),
+        );
+        assert.ok(!JSON.stringify(res.body).includes(ref.slice(2, -1)), "the variable name is not echoed");
+      }
     }
   },
 );
@@ -587,6 +693,7 @@ test(
       ["123456789012", "not-an-arn"],
       ["123456789012", "arn:aws:s3::123456789012:user/u"],
       ["123456789012", "arn:aws:iam::123456789012:"],
+      ["123456789012", "arn:aws:iam::999999999999:user/u"],
     ]) {
       reply = [
         200,

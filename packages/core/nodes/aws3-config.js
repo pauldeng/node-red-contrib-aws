@@ -8,21 +8,32 @@ const registerTestRoute = require("../lib/test-connection");
 module.exports = function (RED) {
   function Aws3ConfigNode(config) {
     RED.nodes.createNode(this, config);
-    const raw = new Map(); // client class -> client
-    const wrapped = new Map(); // node type -> wrapped client
-    let settings;
+    const slot = () => ({ raw: new Map(), wrapped: new Map() }); // client class -> client, node type -> wrapped client
+    const shared = slot();
+    const own = new Map(); // service node id -> slot, for a node with its own credentials
+    let resolved, settings;
     let closing = false;
     try {
-      settings = clientConfig(resolveSettings(config, this.credentials));
+      resolved = resolveSettings(config, this.credentials);
+      settings = clientConfig(resolved);
     } catch (err) {
       this.configError = err; // latched: service nodes read it at startup, client() throws it
     }
 
-    this.client = (spec) => {
+    // client(spec) is the shared client. client(spec, { nodeId, profile | credentials }) is the client of one service
+    // node with its own credentials: the region, endpoint, retry settings and role still come from this node.
+    this.client = (spec, mine) => {
       if (closing) throw new AwsNodeError("NO_CONFIG", "AWS config node is closed");
       if (this.configError) throw this.configError;
+      if (mine && (typeof mine.nodeId !== "string" || mine.nodeId === "")) {
+        throw new TypeError("client: nodeId must be a non-empty string");
+      }
+      const { raw, wrapped } = mine ? (own.get(mine.nodeId) ?? own.set(mine.nodeId, slot()).get(mine.nodeId)) : shared;
       if (!raw.has(spec.client)) {
-        raw.set(spec.client, new spec.client(settings));
+        const clientSettings = mine
+          ? clientConfig({ ...resolved, profile: mine.profile, credentials: mine.credentials })
+          : settings;
+        raw.set(spec.client, new spec.client(clientSettings));
         this.debug(`AWS client created: ${spec.client.name}`);
       }
       const client = raw.get(spec.client);
@@ -31,8 +42,7 @@ module.exports = function (RED) {
       return wrapped.get(spec.type);
     };
 
-    this.on("close", () => {
-      closing = true;
+    const destroy = ({ raw, wrapped }) => {
       const clients = [...raw.values()];
       raw.clear();
       wrapped.clear();
@@ -44,6 +54,18 @@ module.exports = function (RED) {
           this.warn(`AWS client destroy failed: ${err?.name ?? "Error"}`); // one failure must not leak the others
         }
       }
+    };
+    // A service node calls this when it closes. It is safe after this node closed (own is empty then).
+    this.release = (nodeId) => {
+      const mine = own.get(nodeId);
+      own.delete(nodeId);
+      if (mine) destroy(mine);
+    };
+
+    this.on("close", () => {
+      closing = true;
+      for (const mine of [shared, ...own.values()]) destroy(mine);
+      own.clear();
     });
   }
   registerTestRoute(RED);

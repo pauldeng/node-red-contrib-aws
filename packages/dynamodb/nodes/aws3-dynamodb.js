@@ -43,7 +43,10 @@ function paged(Command) {
       let scanned = 0;
       let key = input.ExclusiveStartKey;
       for (let page = 0; page < maxPages; page++) {
-        const out = await client.send(new Command({ ...input, ExclusiveStartKey: key }), { abortSignal: signal });
+        // Convert each page when it arrives: no raw page and no second copy of all items at the end.
+        const out = normalize(
+          await client.send(new Command({ ...input, ExclusiveStartKey: key }), { abortSignal: signal }),
+        );
         if (out.Items) {
           hasItems = true;
           for (const item of out.Items) items.push(item);
@@ -52,10 +55,9 @@ function paged(Command) {
         scanned += out.ScannedCount ?? 0;
         key = out.LastEvaluatedKey;
         if (!key || Object.keys(key).length === 0) {
-          const result = hasItems
+          return hasItems
             ? { Items: items, Count: count, ScannedCount: scanned }
             : { Count: count, ScannedCount: scanned };
-          return normalize(result);
         }
       }
       throw new AwsNodeError(

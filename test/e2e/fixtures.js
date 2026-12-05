@@ -9,7 +9,7 @@ exports.test = base.test.extend({
     async ({ page }, use) => {
       const errors = [];
       page.on("console", (m) => m.type() === "error" && errors.push(`console.error: ${m.text()}`));
-      page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+      page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ""}`));
       await use(errors);
       base.expect(errors, "browser console errors and page errors").toEqual([]);
     },

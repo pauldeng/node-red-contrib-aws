@@ -6,6 +6,8 @@ This package has the `aws3-secrets-manager` node with six operations: `getSecret
 
 - The peer dependency on the core package is `^0.1.0`. The editor builds the Operation select and the rows from one `OPERATIONS` table. The saved properties and the behavior do not change.
 - The node icon is the AWS Secrets Manager icon of the AWS Architecture Icons.
+- Added the settings Read from, Write to, Concurrency, Queue limit, Override, and Credentials. They are from the core package.
+- Breaking change before 1.0: if the node has a Secret value, a message with another `SecretId` (or `Name` for `createSecret`) fails with `INVALID_INPUT`. Turn on Override to get the old behavior.
 - Added the `aws3-secrets-manager` node.
 - Added the Output field of `getSecretValue`. The value `value` (default) gives the secret. The value `response` gives the complete response.
 - Added the Parse JSON field (`parseJson`) of `getSecretValue`. If the Output field is `value`, it must be `true`, `false`, or not present (the same as `false`). Any other value fails with `INVALID_CONFIG`. If the Output field is `response`, the node disregards it. If the Output field is `value`, Parse JSON is on, and the secret is binary or is not valid JSON, the node fails with `PARSE_ERROR`.

@@ -74,11 +74,26 @@ module.exports = function registerTestRoute(RED) {
   function credentialsOf(body, deployed, lookup) {
     const sent = body.credentials ?? {};
     const stored = deployed?.credentials ?? {};
-    const val = (v) => (typeof v === "string" && ENV_REF.test(v) ? lookup(v) : v);
-    const out = { accessKeyId: val(sent.accessKeyId) };
+    const LABELS = {
+      accessKeyId: "access key ID",
+      secretAccessKey: "secret access key",
+      sessionToken: "session token",
+    };
+    const val = (v, name) => {
+      if (typeof v !== "string" || !ENV_REF.test(v)) return v;
+      const r = lookup(v);
+      if (typeof r !== "string" || r.trim() === "") {
+        throw new AwsNodeError(
+          "INVALID_CONFIG",
+          `AWS config: ${LABELS[name]} refers to an environment variable that is empty or not set`,
+        );
+      }
+      return r;
+    };
+    const out = { accessKeyId: val(sent.accessKeyId, "accessKeyId") };
     for (const name of PASSWORDS) {
       const unchanged = sent[name] === "__PWRD__" || ((sent[name] ?? "") === "" && sent[`has_${name}`] === true);
-      out[name] = unchanged ? stored[name] : val(sent[name]);
+      out[name] = unchanged ? stored[name] : val(sent[name], name);
     }
     return out;
   }
@@ -157,7 +172,8 @@ module.exports = function registerTestRoute(RED) {
       const { out, error } = await Promise.race([work, aborted.promise]);
       if (error) throw error;
       const isIdentity = /^\d{12}$/.test(out.Account) && /^arn:[\w-]+:(iam|sts)::\d{12}:\S+$/.test(out.Arn);
-      if (!isIdentity) return { ok: false, code: "AWS_ERROR", message: MESSAGES.AWS_ERROR };
+      if (!isIdentity || out.Arn.split(":")[4] !== out.Account)
+        return { ok: false, code: "AWS_ERROR", message: MESSAGES.AWS_ERROR };
       return { ok: true, account: out.Account, arn: out.Arn };
     } catch (err) {
       if (controller.signal.aborted) return { ok: false, code: "TIMEOUT", message: MESSAGES.TIMEOUT };

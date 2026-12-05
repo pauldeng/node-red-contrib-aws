@@ -5,7 +5,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const net = require("node:net");
 const http = require("node:http");
-const { once } = require("node:events");
+const { once, EventEmitter } = require("node:events");
 const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { childEnv, skipReason } = require("../helpers/aws-target");
 
@@ -171,5 +171,92 @@ test(
     await canceled;
     await nothing;
     await siblingWorks();
+  },
+);
+
+// The queue through real Node-RED. A local server holds each request until the test releases it. The log has the
+// requests and the releases in the order that they happened, so the order of the requests proves the FIFO queue and
+// the limit: the third request cannot come before the first release.
+test(
+  "queue: Concurrency limits the requests, the queue is FIFO, a full queue fails with QUEUE_FULL",
+  localOnly,
+  async () => {
+    const log = [];
+    const held = new Map();
+    const events = new EventEmitter();
+    const server = http.createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const id = JSON.parse(body).Key.id.S;
+      held.set(id, res);
+      log.push(`request ${id}`);
+      events.emit("request");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const release = (id) => {
+      log.push(`release ${id}`);
+      held.get(id).writeHead(200, { "content-type": "application/x-amz-json-1.0" }).end("{}");
+    };
+    const requests = () => log.filter((l) => l.startsWith("request")).length;
+    const reached = async (n) => {
+      while (requests() < n) await once(events, "request");
+    };
+    try {
+      await nr.deploy([
+        tab,
+        { id: "qcfg", type: "aws3-config", region: REGION, endpoint: `http://127.0.0.1:${server.address().port}` },
+        inj("qinj", ["qfn"]),
+        {
+          id: "qfn",
+          type: "function",
+          z: "tab1",
+          func: 'for (let n = 1; n <= 6; n++) node.send({ n, payload: { Key: { id: "m" + n } } });\nreturn null;',
+          outputs: 1,
+          wires: [["qsvc"]],
+        },
+        {
+          id: "qsvc",
+          type: "aws3-dynamodb",
+          z: "tab1",
+          aws: "qcfg",
+          operation: "get",
+          table: "t1",
+          maxConcurrent: "2",
+          queueLimit: "2",
+          wires: [["qout"]],
+        },
+        { id: "qcatch", type: "catch", z: "tab1", scope: null, wires: [["qerr"]] },
+        dbg("qout"),
+        dbg("qerr"),
+      ]);
+      const failed = [5, 6].map((n) => nr.waitForDebug((d) => d.id === "qerr" && d.msg.n === n));
+      const done = [1, 2, 3, 4].map((n) => nr.waitForDebug((d) => d.id === "qout" && d.msg.n === n));
+      const warned = nr.waitForLog(/The queue is full/);
+      await nr.inject("qinj");
+      await reached(2); // m1 and m2 run. m3 and m4 wait. m5 and m6 fail.
+      const failures = await Promise.all(failed); // m5 and m6 failed while m1 and m2 are in flight
+      release("m1");
+      await reached(3);
+      release("m2");
+      await reached(4);
+      const [first, second, ...later] = log;
+      assert.deepEqual([first, second].sort(), ["request m1", "request m2"]);
+      assert.deepEqual(later, ["release m1", "request m3", "release m2", "request m4"], "FIFO, two at a time");
+      for (const { msg } of failures) {
+        assert.equal(msg.error.code, "QUEUE_FULL");
+        assert.equal(msg.error.source.id, "qsvc");
+      }
+      await warned;
+      release("m3");
+      release("m4");
+      await Promise.all(done);
+      await nr.waitForLog(/The queue is empty again/);
+    } finally {
+      for (const res of held.values()) res.destroy();
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    }
   },
 );

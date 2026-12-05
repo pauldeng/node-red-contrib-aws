@@ -8,10 +8,13 @@ const { registerService, AwsNodeError } = require("@pauldeng/node-red-contrib-aw
 function setup(spec, configs) {
   let Ctor;
   const RED = {
+    util: require("@node-red/util").util,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.statuses = [];
+        node.debug = () => {};
+        node.warn = () => {};
         node.on = (ev, fn) => (node.handlers[ev] = fn);
         node.status = (s) => node.statuses.push(s);
       },

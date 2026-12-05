@@ -59,6 +59,33 @@ function substituteEnv(config, lookup) {
   return out;
 }
 
+// The own credentials of aws3-config (credMode) or of a service node (credSource): the mode profile or keys ->
+// { profile } or { credentials }. Same rules and messages for both.
+function resolveCredentials(mode, config, creds) {
+  if (mode === "profile") {
+    if (typeof config.profile === "string" && ENV_REF.test(config.profile.trim())) {
+      throw invalidConfig("profile refers to an environment variable that is not set");
+    }
+    if (!nonEmpty(config.profile)) throw invalidConfig("profile is required");
+    return { profile: config.profile.trim() };
+  }
+  if (!nonEmpty(creds?.accessKeyId) || !nonEmpty(creds?.secretAccessKey)) {
+    throw invalidConfig("access key ID and secret access key are required");
+  }
+  for (const [k, label] of [
+    ["accessKeyId", "access key ID"],
+    ["secretAccessKey", "secret access key"],
+    ["sessionToken", "session token"],
+  ]) {
+    if (typeof creds[k] === "string" && ENV_REF.test(creds[k].trim())) {
+      throw invalidConfig(`${label} refers to an environment variable that is not set`);
+    }
+  }
+  const credentials = { accessKeyId: creds.accessKeyId.trim(), secretAccessKey: creds.secretAccessKey.trim() };
+  if (nonEmpty(creds.sessionToken)) credentials.sessionToken = creds.sessionToken.trim();
+  return { credentials };
+}
+
 // aws3-config properties (config) + Node-RED credentials -> plain settings: { region, endpoint?, maxAttempts,
 // retryMode, credentials? (keys), profile?, role? (AssumeRole parameters) }. Messages are static: never the endpoint,
 // a profile, or a credential. clientConfig (lib/client-config.js) turns the settings into an SDK client config.
@@ -67,7 +94,7 @@ function resolveSettings(config, creds) {
   const mode =
     config.credMode === undefined || config.credMode === null || config.credMode === "" ? "chain" : config.credMode;
   for (const [name, label] of Object.entries(ENV_FIELDS)) {
-    if (name === "profile" && mode !== "profile") continue; // a hidden field of another mode
+    if (name === "profile") continue; // resolveCredentials checks it, only in the mode profile
     if (typeof config[name] === "string" && ENV_REF.test(config[name].trim())) {
       throw invalid(`${label} refers to an environment variable that is not set`);
     }
@@ -106,18 +133,8 @@ function resolveSettings(config, creds) {
     throw invalid("retryMode must be standard or adaptive");
   }
 
-  if (mode === "profile") {
-    if (!nonEmpty(config.profile)) throw invalid("profile is required");
-    settings.profile = config.profile.trim();
-  } else if (mode === "keys") {
-    if (!nonEmpty(creds?.accessKeyId) || !nonEmpty(creds?.secretAccessKey)) {
-      throw invalid("access key ID and secret access key are required");
-    }
-    settings.credentials = { accessKeyId: creds.accessKeyId.trim(), secretAccessKey: creds.secretAccessKey.trim() };
-    if (nonEmpty(creds.sessionToken)) settings.credentials.sessionToken = creds.sessionToken.trim();
-  } else if (mode !== "chain") {
-    throw invalid("credMode must be chain, profile, or keys");
-  }
+  if (mode === "profile" || mode === "keys") Object.assign(settings, resolveCredentials(mode, config, creds));
+  else if (mode !== "chain") throw invalid("credMode must be chain, profile, or keys");
 
   // The role is optional for every mode. The external ID and the session name are checked even without a role.
   const optional = (v, label, pattern) => {
@@ -133,4 +150,46 @@ function resolveSettings(config, creds) {
   return settings;
 }
 
-module.exports = { parseNumber, resolveSettings, substituteEnv, isPlainObject, ENV_REF };
+const isUnset = (v) => v === undefined || v === null || v === "";
+const SOURCES = ["config", "profile", "keys"];
+
+// The core properties of a service node (config) + its Node-RED credentials -> { maxConcurrent, queueLimit, inProp,
+// outProp, allowOverride, own }. own is { profile } or { credentials } for credSource profile or keys, else undefined.
+// util.normalisePropertyExpression checks a msg property path. Messages are static.
+function resolveServiceSettings(config, creds, util) {
+  const path = (name, v) => {
+    if (isUnset(v)) return "payload";
+    try {
+      if (typeof v !== "string") throw new Error();
+      const parts = util.normalisePropertyExpression(v);
+      if (parts.some((p) => Array.isArray(p) || ["__proto__", "constructor", "prototype"].includes(p)))
+        throw new Error();
+    } catch {
+      throw new AwsNodeError("INVALID_CONFIG", `${name} must be a valid msg property path`);
+    }
+    return v;
+  };
+  const allow = config.allowOverride;
+  if (allow !== undefined && typeof allow !== "boolean") {
+    throw new AwsNodeError("INVALID_CONFIG", "allowOverride must be true or false");
+  }
+  const source = isUnset(config.credSource) ? "config" : config.credSource;
+  if (!SOURCES.includes(source))
+    throw new AwsNodeError("INVALID_CONFIG", "credSource must be config, profile, or keys");
+  return {
+    maxConcurrent: parseNumber(config.maxConcurrent, {
+      name: "maxConcurrent",
+      min: 1,
+      max: 1000,
+      integer: true,
+      def: 10,
+    }),
+    queueLimit: parseNumber(config.queueLimit, { name: "queueLimit", min: 0, max: 100000, integer: true, def: 1000 }),
+    inProp: path("inProp", config.inProp),
+    outProp: path("outProp", config.outProp),
+    allowOverride: allow === true,
+    own: source === "config" ? undefined : resolveCredentials(source, config, creds),
+  };
+}
+
+module.exports = { parseNumber, resolveSettings, resolveServiceSettings, substituteEnv, isPlainObject, ENV_REF };

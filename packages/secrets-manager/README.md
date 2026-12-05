@@ -29,6 +29,15 @@ For `getSecretValue`, the Output field selects the secret (`value`, the default)
 
 The node does not log secret values and does not show them in its status. The help text of the node (in the Node-RED editor sidebar) has the input keys and the error codes. The package has the example flow `01-create-and-get-secret`.
 
+## Settings of the node
+
+Each node has these settings in addition to the operation fields:
+
+- **Read from, Write to:** The `msg` properties for the input and the result. The default is `payload` for both.
+- **Concurrency, Queue limit:** The node runs up to 10 messages at the same time (1 to 1000). More messages wait in a queue of up to 1000 messages (0 to 100000). If the queue is full, the message fails with `QUEUE_FULL`.
+- **Override:** If the node has a Secret value, a message that has another value fails with `INVALID_INPUT`. This is the default. Turn on Override to let the message win.
+- **Credentials:** The node uses the credentials of the `aws3-config` node by default. You can give the node a named profile or access keys. The region, the endpoint, the retry settings, and the role come from the `aws3-config` node.
+
 ## Documentation
 
 - [Root README](https://github.com/pauldeng/node-red-contrib-aws/blob/main/README.md)

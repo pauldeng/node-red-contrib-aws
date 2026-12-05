@@ -122,10 +122,13 @@ test("isPlainObject: same realm, other realm, null prototype, rejects the rest",
 function setup(spec, configs) {
   let Ctor;
   const RED = {
+    util: require("@node-red/util").util,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.statuses = [];
+        node.debug = () => {};
+        node.warn = () => {};
         node.on = (ev, fn) => (node.handlers[ev] = fn);
         node.status = (s) => node.statuses.push(s);
       },
@@ -182,28 +185,70 @@ test("payload matrix", async () => {
   }
 });
 
-test("field fill: missing key only, payload wins, input copied", async () => {
+test("field fill and lock: the node value fills a missing key; a different message value needs allowOverride", async () => {
   const seen = [];
   behaviour = async (command) => (seen.push(command.input), {});
+  // [config, payload, TableName that reaches the client, or "INVALID_INPUT"]
   const cases = [
     [{ table: "N" }, {}, "N"],
     [{ table: "N" }, { TableName: undefined }, "N"],
-    [{ table: "N" }, { TableName: "P" }, "P"],
-    [{ table: "N" }, { TableName: "" }, ""],
-    [{ table: "N" }, { TableName: null }, null],
+    [{ table: "N" }, { TableName: "N" }, "N"],
+    [{ table: "N" }, { TableName: "P" }, "INVALID_INPUT"],
+    [{ table: "N" }, { TableName: "" }, "INVALID_INPUT"],
+    [{ table: "N" }, { TableName: null }, "INVALID_INPUT"],
+    [{ table: "N", allowOverride: true }, { TableName: "P" }, "P"],
+    [{ table: "N", allowOverride: true }, { TableName: "" }, ""],
+    [{ table: "N", allowOverride: true }, { TableName: null }, null],
+    [{ table: "N", allowOverride: false }, { TableName: "P" }, "INVALID_INPUT"],
+    [{ table: "" }, { TableName: "P" }, "P"], // an empty node field takes the value from the message
     [{ table: "" }, {}, undefined],
+    [{}, { TableName: "P" }, "P"],
     [{}, {}, undefined],
-    [{ table: null }, {}, undefined],
-    [{ table: 5 }, {}, undefined],
+    [{ table: null }, { TableName: "P" }, "P"],
+    [{ table: 5 }, { TableName: "P" }, "P"],
   ];
   for (const [config, payload, expected] of cases) {
     const original = { ...payload };
-    const msg = { payload };
-    await send(make({ aws: "c", operation: "op", ...config }), msg);
-    assert.equal(seen.at(-1).TableName, expected, JSON.stringify([config, payload]));
-    assert.notEqual(seen.at(-1), payload, "shallow copy");
+    const before = seen.length;
+    const { err } = await send(make({ aws: "c", operation: "op", ...config }), { payload });
+    const label = JSON.stringify([config, payload]);
+    if (expected === "INVALID_INPUT") {
+      assert.equal(err.code, "INVALID_INPUT", label);
+      assert.equal(seen.length, before, "no request");
+      assert.ok(!err.message.includes("P") && !err.message.includes('"N"'), "no value in the message");
+      assert.match(err.message, /TableName/);
+    } else {
+      assert.equal(err, undefined, label);
+      assert.equal(seen.at(-1).TableName, expected, label);
+      assert.notEqual(seen.at(-1), payload, "shallow copy");
+    }
     assert.deepEqual(payload, original, "caller payload not mutated");
   }
+});
+
+test("inProp and outProp: the input and the result use a msg property path", async () => {
+  behaviour = async (command) => ({ echoed: command.input });
+  const cfg = { aws: "c", operation: "op" };
+  // [config, msg, where the result is, the input that the client got]
+  const cases = [
+    [{ inProp: "req", outProp: "res" }, { req: { K: 1 }, payload: "keep" }, (m) => m.res, { K: 1 }],
+    [{ inProp: "a.b", outProp: "x.y" }, { a: { b: { K: 2 } } }, (m) => m.x.y, { K: 2 }],
+    [{ inProp: "a[0]" }, { a: [{ K: 3 }] }, (m) => m.payload, { K: 3 }],
+    [{ inProp: "msg.req" }, { req: { K: 4 } }, (m) => m.payload, { K: 4 }],
+    [{ inProp: "", outProp: null }, { payload: { K: 5 } }, (m) => m.payload, { K: 5 }], // the defaults
+    [{ inProp: "gone" }, {}, (m) => m.payload, {}], // an absent property is an empty input
+    [{ inProp: "gone.deeper" }, {}, (m) => m.payload, {}], // also when a parent is absent
+    [{ outProp: "a.b.c" }, { payload: {} }, (m) => m.a.b.c, {}], // missing parents are created
+  ];
+  for (const [config, msg, result, input] of cases) {
+    const { sent, err } = await send(make({ ...cfg, ...config }), msg);
+    assert.equal(err, undefined, JSON.stringify(config));
+    assert.deepEqual(result(sent[0]).echoed, input, JSON.stringify(config));
+  }
+  const { sent, err } = await send(make({ ...cfg, inProp: "req" }), { req: "text", payload: {} });
+  assert.equal(err.code, "INVALID_INPUT");
+  assert.equal(err.message, "msg.req must be an object");
+  assert.equal(sent.length, 0);
 });
 
 test("errors: always an AwsNodeError, code order", async () => {
