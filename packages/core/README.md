@@ -16,11 +16,15 @@ Then restart Node-RED. If you use the Palette Manager, restart Node-RED after ea
 
 ## The aws3-configuration node
 
-The node stores the region, an optional endpoint, and the credentials. All `aws3-*` nodes that select it share its AWS clients.
+The node stores the region, an optional endpoint, the credentials, and the retry settings. All `aws3-*` nodes that select it share its AWS clients.
 
 - **Region:** Necessary.
 - **Endpoint:** Optional. An http or https URL, for example a LocalStack URL.
-- **Credentials:** The default provider chain (the default) or access keys. Node-RED stores access keys as credentials. The exported flow does not contain them.
+- **Credentials:** The default provider chain (the default), a named profile, or access keys. Node-RED stores access keys as credentials. The exported flow does not contain them.
+- **Role ARN, External ID, Session name:** Optional. The node assumes the role with the credentials of the selected mode.
+- **Max attempts, Retry mode:** The retry settings of every client. The defaults are 3 and `standard`.
+- **Environment variables:** The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. Node-RED replaces it at deploy. An unset variable gives `INVALID_CONFIG`.
+- **Test connection:** The button in the dialog calls `GetCallerIdentity` with the values of the dialog. Read [Security](https://github.com/pauldeng/node-red-contrib-aws/blob/main/SECURITY.md) before you use it in production.
 
 ## API for service package authors
 

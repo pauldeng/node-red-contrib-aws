@@ -5,6 +5,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { cp, readFile, stat, writeFile } = require("node:fs/promises");
 const path = require("node:path");
+const { createRequire } = require("node:module");
 const { createHost, editorNodes, ROOT } = require("./host");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
@@ -97,7 +98,9 @@ test("a service with another @aws-sdk/client-sts version than core still works",
   await writeFile(pkgFile, JSON.stringify(pkg));
   const ud2 = await host.userDir();
   await host.install(ud2, [host.tgz.core, await host.pack(copy)]);
-  const installed = JSON.parse(await readFile(path.join(ud2, "node_modules/@aws-sdk/client-sts/package.json"), "utf8"));
+  // Core pins its own client-sts, so npm may keep the service copy nested: resolve it from the service package.
+  const fromService = createRequire(path.join(ud2, "node_modules", pkg.name, "package.json"));
+  const installed = JSON.parse(await readFile(fromService.resolve("@aws-sdk/client-sts/package.json"), "utf8"));
   assert.equal(installed.version, older, "the service uses its own SDK version");
   const nr2 = await host.start(ud2, { env: t.childEnv });
   try {

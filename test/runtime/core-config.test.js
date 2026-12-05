@@ -6,6 +6,9 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const path = require("node:path");
 const { once } = require("node:events");
+const { pipeline } = require("node:stream/promises");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const os = require("node:os");
 const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
@@ -50,10 +53,12 @@ before(async () => {
     });
   }
   // No AWS_* env: only the keys mode can sign requests here.
-  nr = await startNodeRed({ settings: { nodesDir } });
+  nr = await startNodeRed({ settings: { nodesDir }, env: { CFGTEST_EMPTY: "" } });
   stack.defer(nr.stop);
   if (t.mode !== "none") {
-    nrChain = await startNodeRed({ env: t.childEnv }); // the chain tests are portable: none skips them
+    nrChain = await startNodeRed({
+      env: { ...t.childEnv, CFGTEST_REGION: t.region, CFGTEST_ENDPOINT: endpoint() },
+    }); // the chain tests are portable: none skips them
     stack.defer(nrChain.stop);
   }
 });
@@ -197,6 +202,26 @@ const invalidCases = [
     ["endpoint-host.invalid"],
   ],
   ["keys without secret", { credMode: "keys", credentials: badKeys }, {}, "INVALID_CONFIG", ["AKIALEAKCHECK"]],
+  // Node-RED leaves the text of an unset variable in the property, and gives "" for an empty variable.
+  [
+    "unset variable in region",
+    { region: "${CFGTEST_UNSET}" },
+    {},
+    "INVALID_CONFIG",
+    ["CFGTEST_UNSET"],
+    /region refers to an environment variable that is not set/,
+  ],
+  [
+    "empty variable in region",
+    { region: "${CFGTEST_EMPTY}" },
+    {},
+    "INVALID_CONFIG",
+    ["CFGTEST_EMPTY"],
+    /region is required/,
+  ],
+  ["profile mode without a profile", { credMode: "profile" }, {}, "INVALID_CONFIG", []],
+  ["maxAttempts 11", { maxAttempts: "11" }, {}, "INVALID_CONFIG", []],
+  ["role ARN not valid", { roleArn: "not-an-arn" }, {}, "INVALID_CONFIG", ["not-an-arn"]],
   ["timeout 0", {}, { timeout: "0" }, "INVALID_CONFIG", []],
   ["timeout text", {}, { timeout: "soon" }, "INVALID_CONFIG", []],
   ["unknown operation", {}, { operation: "nope" }, "INVALID_CONFIG", []],
@@ -210,7 +235,7 @@ const invalidCases = [
   ],
 ];
 
-async function expectLatched(p, flows, code, forbidden) {
+async function expectLatched(p, flows, code, forbidden, message) {
   const status = nr.waitForStatus(`${p}svc`, (s) => s.text === code);
   await nr.deploy(flows);
   const s = await status;
@@ -220,6 +245,7 @@ async function expectLatched(p, flows, code, forbidden) {
   await nr.inject(`${p}inj`);
   const { msg } = await seen;
   assert.equal(msg.error.code, code);
+  if (message) assert.match(msg.error.message, message);
   const text = JSON.stringify(msg.error) + JSON.stringify(s);
   for (const secret of forbidden) assert.ok(!text.includes(secret), `${secret} echoed`);
 }
@@ -231,7 +257,7 @@ const probeFlow = (p, svc) => [
   { id: `${p}dbg`, type: "debug", z: "tab1", active: true, complete: "true", wires: [] },
 ];
 
-invalidCases.forEach(([label, cfgProps, svcProps, code, forbidden], i) => {
+invalidCases.forEach(([label, cfgProps, svcProps, code, forbidden, message], i) => {
   test(`INVALID_CONFIG: ${label} -> red ring status and Catch msg.error.code`, async () => {
     const p = `inv${i}`;
     const cfg = {
@@ -241,7 +267,7 @@ invalidCases.forEach(([label, cfgProps, svcProps, code, forbidden], i) => {
       credentials: { accessKeyId: "test", secretAccessKey: "test" },
       ...cfgProps,
     };
-    await expectLatched(p, [...probeFlow(p, { aws: cfg.id, ...svcProps }), cfg], code, forbidden);
+    await expectLatched(p, [...probeFlow(p, { aws: cfg.id, ...svcProps }), cfg], code, forbidden, message);
   });
 });
 
@@ -263,3 +289,512 @@ for (const [label, aws] of [
     await expectLatched(p, probeFlow(p, { aws }), "NO_CONFIG", []);
   });
 }
+
+// ---- retry, profile, role, ${VAR} -------------------------------------------------------------------------------
+// A local HTTP server for one test. Closed with the other resources.
+async function serve(handler) {
+  const server = http.createServer(handler);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  stack.defer(async () => {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+const scope = (req) => /Credential=([^/]+)\/\d+\/[^/]*\/([^/]+)\//.exec(req.headers.authorization ?? "")?.slice(1);
+const ddbJson = { "content-type": "application/x-amz-json-1.0" };
+const keysNode = { credMode: "keys", credentials: { accessKeyId: "test", secretAccessKey: "test" } };
+
+// Fake: a stub that always fails counts the attempts. LocalStack cannot fail on demand.
+test(
+  "maxAttempts reaches every client: the default is 3 attempts, a set value is used",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    let hits = 0;
+    const url = await serve((req, res) => {
+      hits++;
+      req.resume();
+      res.writeHead(500, ddbJson).end('{"__type":"InternalServerError","message":"stub"}');
+    });
+    for (const [maxAttempts, expected] of [
+      [undefined, 3],
+      ["2", 2],
+    ]) {
+      const p = `ret${expected}`;
+      const cfg = { id: `${p}cfg`, type: "aws3-config", region: "us-east-1", endpoint: url, ...keysNode, maxAttempts };
+      hits = 0;
+      await nr.deploy([...probeFlow(p, { aws: cfg.id }), cfg]);
+      const seen = nr.waitForDebug((d) => d.id === `${p}dbg`);
+      await nr.inject(`${p}inj`);
+      assert.equal((await seen).msg.error.code, "InternalServerError");
+      assert.equal(hits, expected);
+    }
+  },
+);
+
+test(
+  "profile mode reads the named profile; the profile name can be a ${VAR}",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const dir = await mkdtemp(`${os.tmpdir()}/aws3-profile-`);
+    stack.defer(() => rm(dir, { recursive: true, force: true }));
+    const file = `${dir}/credentials`;
+    await writeFile(file, "[dev]\naws_access_key_id = AKIAPROFILEDEV\naws_secret_access_key = profile-secret\n");
+    const rig = await startNodeRed({ env: { AWS_SHARED_CREDENTIALS_FILE: file, CFGTEST_PROFILE: "dev" } });
+    stack.defer(rig.stop);
+    const akids = [];
+    const url = await serve((req, res) => {
+      akids.push(scope(req)?.[0]);
+      req.resume();
+      res.writeHead(200, ddbJson).end("{}");
+    });
+    for (const profile of ["dev", "${CFGTEST_PROFILE}"]) {
+      const cfg = {
+        id: "profCfg",
+        type: "aws3-config",
+        region: "us-east-1",
+        endpoint: url,
+        credMode: "profile",
+        profile,
+      };
+      akids.length = 0;
+      await rig.deploy([...probeFlow("prof", { aws: "profCfg", wires: [["profdbg"]] }), cfg]);
+      const seen = rig.waitForDebug((d) => d.id === "profdbg");
+      await rig.inject("profinj");
+      await seen;
+      assert.deepEqual(akids, ["AKIAPROFILEDEV"], profile);
+    }
+  },
+);
+
+test("${VAR}: Node-RED replaces a whole-value variable in the config before the node reads it", portable, async () => {
+  const cfg = { id: "varCfg", type: "aws3-config", region: "${CFGTEST_REGION}", endpoint: "${CFGTEST_ENDPOINT}" };
+  await nrChain.deploy([tab, cfg, ...roundTrip("v1", "varCfg")]);
+  assert.deepEqual((await runRoundTrip(nrChain, "v1")).Item, item);
+});
+
+// The proxy forwards to the target and records the access key ID and the service of each request.
+test(
+  "role: the config node assumes the role with the config endpoint, and the service client uses the new credentials",
+  { skip: skipReason({ localOnly: "AssumeRole needs the LocalStack STS" }) },
+  async () => {
+    const seen = [];
+    const url = await serve(async (req, res) => {
+      seen.push(scope(req));
+      const up = http.request(t.endpoint + req.url, { method: req.method, headers: req.headers });
+      const [[r]] = await Promise.all([once(up, "response"), pipeline(req, up)]);
+      res.writeHead(r.statusCode, r.headers);
+      await pipeline(r, res);
+    });
+    const cfg = {
+      id: "roleCfg",
+      type: "aws3-config",
+      region: t.region,
+      endpoint: url,
+      ...keysNode,
+      roleArn: "arn:aws:iam::000000000000:role/nr-test-role",
+      externalId: "ext-1234",
+      sessionName: "nr-session",
+    };
+    await nr.deploy([tab, cfg, ...roundTrip("r1", "roleCfg")]);
+    assert.deepEqual((await runRoundTrip(nr, "r1")).Item, item);
+    assert.deepEqual(seen.find(([, service]) => service === "sts")?.[0], "test", "AssumeRole used the base keys");
+    const ddb = seen.filter(([, service]) => service === "dynamodb").map(([akid]) => akid);
+    assert.ok(ddb.length >= 2 && ddb.every((akid) => akid !== "test"), "DynamoDB calls used the assumed credentials");
+  },
+);
+
+// ---- Test connection: POST aws3-config/test ---------------------------------------------------------------------
+const post = async (rig, body, { headers, raw, stream } = {}) => {
+  const res = await fetch(`${rig.base}/aws3-config/test`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: stream ? ReadableStream.from([Buffer.from(JSON.stringify(body))]) : (raw ?? JSON.stringify(body)),
+    duplex: "half",
+    signal: AbortSignal.timeout(20_000),
+  });
+  return { status: res.status, headers: res.headers, body: await res.json() };
+};
+const stsXml = (inner) =>
+  `<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">${inner}</GetCallerIdentityResponse>`;
+const stsOk = stsXml(
+  "<GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/stub</Arn><UserId>U</UserId><Account>123456789012</Account></GetCallerIdentityResult>",
+);
+const stsDenied =
+  '<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>SDK-TEXT-MUST-NOT-APPEAR</Message></Error><RequestId>r</RequestId></ErrorResponse>';
+const xml = { "content-type": "text/xml" };
+const inputBody = (extra) => ({ id: "tcNew", region: t.region, endpoint: endpoint(), ...keysNode, ...extra });
+
+test("test connection: success with the dialog values, answers no-store, and echoes nothing", portable, async (tc) => {
+  const credentials = keysFor();
+  if (!credentials.accessKeyId) return tc.skip("keys mode against real AWS needs AWS_ACCESS_KEY_ID in the env");
+  const body = inputBody({ credentials });
+  const res = await post(nr, body);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.deepEqual(Object.keys(res.body).sort(), ["account", "arn", "ok"]);
+  assert.equal(res.body.ok, true);
+  assert.match(res.body.account, /^\d{12}$/);
+  assert.match(res.body.arn, /^arn:aws/);
+});
+
+test(
+  "test connection: a role in the dialog is assumed (the ARN is an assumed role)",
+  { skip: skipReason({ localOnly: "AssumeRole needs the LocalStack STS" }) },
+  async () => {
+    const roleArn = "arn:aws:iam::000000000000:role/nr-test-role";
+    const res = await post(nr, inputBody({ roleArn, externalId: "ext-1234", sessionName: "nr-session" }));
+    assert.equal(res.body.ok, true);
+    assert.match(res.body.arn, /assumed-role\/nr-test-role\/nr-session$/);
+  },
+);
+
+test(
+  "test connection: a ${VAR} in the dialog is resolved on the server; an unset or empty one is INVALID_CONFIG",
+  portable,
+  async () => {
+    // An id that is not a deployed aws3-config node: the server does not read the environment.
+    const res = await post(
+      nrChain,
+      inputBody({ region: "${CFGTEST_REGION}", credMode: "chain", credentials: undefined }),
+    );
+    assert.equal(res.body.code, "INVALID_CONFIG");
+    assert.match(res.body.message, /Deploy the configuration node first/);
+    // The Test button of a deployed config node: the server resolves the variable through that node.
+    await nrChain.deploy([tab, { id: "tcDeployed", type: "aws3-config", region: "us-east-1", endpoint: endpoint() }]);
+    const deployed = await post(
+      nrChain,
+      inputBody({ id: "tcDeployed", region: "${CFGTEST_REGION}", credMode: "chain", credentials: undefined }),
+    );
+    assert.equal(deployed.body.ok, true, JSON.stringify(deployed.body));
+    await nr.deploy([tab, { id: "tcDeployedBad", type: "aws3-config", region: "us-east-1", endpoint: endpoint() }]);
+    for (const ref of ["${CFGTEST_UNSET}", "${CFGTEST_EMPTY}"]) {
+      const bad = await post(nr, inputBody({ id: "tcDeployedBad", region: ref }));
+      assert.equal(bad.status, 200);
+      assert.equal(bad.body.code, "INVALID_CONFIG");
+      assert.match(bad.body.message, /region refers to an environment variable that is empty or not set/);
+      assert.ok(!JSON.stringify(bad.body).includes(ref.slice(2, -1)), "the variable name is not echoed");
+    }
+  },
+);
+
+test(
+  "test connection: bad keys give an AWS code with our own message, and nothing from the request or the SDK",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const url = await serve((req, res) => {
+      req.resume();
+      res.writeHead(403, xml).end(stsDenied);
+    });
+    const secret = "SECRET-VALUE-9876";
+    const res = await post(nr, {
+      id: "tcBad",
+      region: "us-east-1",
+      endpoint: url,
+      credMode: "keys",
+      credentials: { accessKeyId: "AKIABADKEY", secretAccessKey: secret },
+    });
+    assert.deepEqual(res.body, {
+      ok: false,
+      code: "InvalidClientTokenId",
+      message: "AWS does not know the access key ID.",
+    });
+    const text = JSON.stringify(res.body);
+    for (const leak of [secret, "AKIABADKEY", url, "SDK-TEXT-MUST-NOT-APPEAR"]) assert.ok(!text.includes(leak));
+  },
+);
+
+test(
+  "test connection: an unchanged password comes from the stored credentials of this aws3-config node only",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const tokens = [];
+    const url = await serve((req, res) => {
+      tokens.push(req.headers["x-amz-security-token"]);
+      req.resume();
+      res.writeHead(200, xml).end(stsOk);
+    });
+    const stored = { accessKeyId: "AKIASTORED", secretAccessKey: "stored-secret", sessionToken: "stored-token" };
+    const cfg = {
+      id: "tcSaved",
+      type: "aws3-config",
+      region: "us-east-1",
+      endpoint: url,
+      credMode: "keys",
+      credentials: stored,
+    };
+    const svc = {
+      id: "tcSvc",
+      type: "aws3-dynamodb",
+      z: "tab1",
+      aws: "tcSaved",
+      operation: "get",
+      table: "none",
+      wires: [[]],
+    };
+    await nr.deploy([tab, cfg, svc]);
+    const dialog = (id, credentials) => ({ id, region: "us-east-1", endpoint: url, credMode: "keys", credentials });
+    const sent = { accessKeyId: "AKIASTORED", secretAccessKey: "__PWRD__", sessionToken: "__PWRD__" };
+    assert.equal((await post(nr, dialog("tcSaved", sent))).body.ok, true);
+    assert.equal(
+      (
+        await post(
+          nr,
+          dialog("tcSaved", {
+            accessKeyId: "AKIASTORED",
+            secretAccessKey: "",
+            has_secretAccessKey: true,
+            sessionToken: "",
+            has_sessionToken: true,
+          }),
+        )
+      ).body.ok,
+      true,
+    );
+    assert.deepEqual(tokens, ["stored-token", "stored-token"], "the server used the stored session token");
+    assert.equal((await post(nr, dialog("tcSaved", { ...sent, sessionToken: "new-token" }))).body.ok, true);
+    assert.equal(tokens.at(-1), "new-token", "a changed password is used as sent");
+    // Not stored for this id (new node, unknown id, or a node of another type): __PWRD__ is no secret.
+    for (const id of ["tcNew", "tcMissing", "tcSvc"]) {
+      const res = await post(nr, dialog(id, sent));
+      assert.equal(res.body.code, "INVALID_CONFIG", id);
+    }
+    assert.equal(tokens.length, 3, "no request left the server for the three failures");
+  },
+);
+
+test(
+  "test connection: an error code and text from the endpoint never reach the response; an empty identity is not success",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    let reply;
+    const url = await serve((req, res) => {
+      req.resume();
+      res.writeHead(reply[0], xml).end(reply[1]);
+    });
+    const body = { id: "tcUp", region: "us-east-1", endpoint: url, ...keysNode };
+    const errorXml = (code) =>
+      `<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type><Code>${code}</Code><Message>UPSTREAM-TEXT AWS config: region is required</Message></Error><RequestId>r</RequestId></ErrorResponse>`;
+    const failed = { ok: false, code: "AWS_ERROR", message: "The request failed." };
+    reply = [400, errorXml("INVALID_CONFIG")];
+    assert.deepEqual((await post(nr, body)).body, failed);
+    reply = [200, stsXml("<GetCallerIdentityResult></GetCallerIdentityResult>")];
+    assert.deepEqual((await post(nr, body)).body, failed);
+    for (const [account, arn] of [
+      ["12345", "arn:aws:iam::123456789012:user/u"],
+      ["123456789012", "not-an-arn"],
+      ["123456789012", "arn:aws:s3::123456789012:user/u"],
+      ["123456789012", "arn:aws:iam::123456789012:"],
+    ]) {
+      reply = [
+        200,
+        stsXml(`<GetCallerIdentityResult><Arn>${arn}</Arn><Account>${account}</Account></GetCallerIdentityResult>`),
+      ];
+      assert.deepEqual((await post(nr, body)).body, failed, `${account} ${arn}`);
+    }
+  },
+);
+
+test(
+  "test connection: the retry settings reach the AssumeRole call (maxAttempts 2 is 2 requests)",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    let hits = 0;
+    const url = await serve((req, res) => {
+      hits++;
+      req.resume();
+      res.writeHead(500, xml).end(stsDenied.replace("InvalidClientTokenId", "InternalFailure"));
+    });
+    const roleArn = "arn:aws:iam::000000000000:role/nr-test-role";
+    await post(nr, { id: "tcRetry", region: "us-east-1", endpoint: url, ...keysNode, roleArn, maxAttempts: "2" });
+    assert.equal(hits, 2);
+  },
+);
+
+test(
+  "test connection: one test for each config id runs at a time (BUSY), and the id is free afterwards",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const held = [];
+    const server = http.createServer((req, res) => {
+      req.resume();
+      held.push(res);
+    });
+    const arrived = once(server, "request");
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    stack.defer(async () => {
+      held.forEach((r) => r.destroy());
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    });
+    const body = {
+      id: "tcBusy",
+      region: "us-east-1",
+      endpoint: `http://127.0.0.1:${server.address().port}`,
+      ...keysNode,
+    };
+    const first = post(nr, body);
+    // Race with the POST: a route that answers before it contacts the stub fails here at once, not by a timeout.
+    const answered = (async () => (await first).body)();
+    const early = await Promise.race([arrived, answered]);
+    assert.ok(Array.isArray(early), `no request reached the stub: ${early?.code}`);
+    const second = await post(nr, body);
+    assert.equal(second.status, 429);
+    assert.deepEqual(second.body, {
+      ok: false,
+      code: "BUSY",
+      message: "A test of this configuration is already running.",
+    });
+    assert.equal(
+      (await post(nr, { ...body, id: "tcOther", region: "" })).body.code,
+      "INVALID_CONFIG",
+      "another id is not blocked",
+    );
+    // At most 4 tests in flight in total: three more ids fill the limit, the fifth id is BUSY.
+    const more = ["tcB2", "tcB3", "tcB4"].map((id) => post(nr, { ...body, id }));
+    while (held.length < 4) await once(server, "request", { signal: AbortSignal.timeout(10_000) });
+    assert.equal(held.length, 4, "four tests reached the stub");
+    const fifth = await post(nr, { ...body, id: "tcB5" });
+    assert.deepEqual([fifth.status, fifth.body.code], [429, "BUSY"], "the total limit");
+    for (const r of held.splice(1)) r.writeHead(200, xml).end(stsOk);
+    for (const r of await Promise.all(more)) assert.equal(r.body.ok, true);
+    held[0].writeHead(200, xml).end(stsOk);
+    assert.equal((await first).body.ok, true);
+    held.length = 0;
+    const again = post(nr, body);
+    const answeredAgain = (async () => (await again).body)();
+    const reached = await Promise.race([once(server, "request"), answeredAgain]);
+    assert.ok(Array.isArray(reached), `no request reached the stub: ${reached?.code}`);
+    held[0].writeHead(200, xml).end(stsOk);
+    assert.equal((await again).body.ok, true, "the id is free after the first test");
+  },
+);
+
+test("test connection: rejects other content types, a foreign Origin, a big or unsized body, and wrong field types", async () => {
+  const body = { id: "tcRej", region: "us-east-1", ...keysNode };
+  const cases = [
+    [
+      "text/plain",
+      post(nr, body, { headers: { "content-type": "text/plain" }, raw: JSON.stringify(body) }),
+      415,
+      "BAD_CONTENT_TYPE",
+    ],
+    [
+      "form post",
+      post(nr, body, { headers: { "content-type": "application/x-www-form-urlencoded" }, raw: "id=tcRej&region=x" }),
+      415,
+      "BAD_CONTENT_TYPE",
+    ],
+    ["foreign Origin", post(nr, body, { headers: { origin: "http://evil.example" } }), 403, "BAD_ORIGIN"],
+    ["Origin null", post(nr, body, { headers: { origin: "null" } }), 403, "BAD_ORIGIN"],
+    ["over 16 kB", post(nr, { ...body, region: "x".repeat(17_000) }), 413, "TOO_LARGE"],
+    ["no Content-Length", post(nr, body, { stream: true }), 400, "BAD_REQUEST"],
+    ["region is a number", post(nr, { ...body, region: 5 }), 400, "BAD_REQUEST"],
+    ["unknown field", post(nr, { ...body, extra: "x" }), 400, "BAD_REQUEST"],
+    ["credentials is an array", post(nr, { ...body, credentials: [] }), 400, "BAD_REQUEST"],
+    ["no id", post(nr, { region: "x" }), 400, "BAD_REQUEST"],
+    ["JSON array", post(nr, [body]), 400, "BAD_REQUEST"],
+  ];
+  for (const [label, pending, status, code] of cases) {
+    const res = await pending;
+    assert.deepEqual(
+      [res.status, res.body.code, res.body.ok, res.headers.get("cache-control")],
+      [status, code, false, "no-store"],
+      label,
+    );
+  }
+  // The same origin passes the check.
+  const same = await post(nr, { ...body, region: "" }, { headers: { origin: nr.base } });
+  assert.equal(same.body.code, "INVALID_CONFIG");
+});
+
+// ---- Test connection: security and credential sources (one extra Node-RED boot) -----------------------------------
+// adminAuth: the default (anonymous) user has "*", so the harness works without a token; a token of a user shows the
+// permission check. The process has AWS_* keys and two variables, one of them excluded by envVarExcludes.
+test(
+  "test connection: needs flows.write, ${VAR} follows envVarExcludes and also works in credentials, a profile ignores host keys",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    const bcrypt = require("bcryptjs");
+    const user = (username, permissions) => ({ username, password: bcrypt.hashSync("pw-" + username, 8), permissions });
+    const rig = await startNodeRed({
+      settings: {
+        adminAuth: {
+          type: "credentials",
+          users: [user("reader", "read"), user("writer", "*")],
+          default: { permissions: "*" },
+        },
+        envVarExcludes: ["CFGTEST_EXCLUDED"],
+      },
+      env: {
+        AWS_ACCESS_KEY_ID: "AKIAHOSTENV",
+        AWS_SECRET_ACCESS_KEY: "host-env-secret",
+        CFGTEST_EXCLUDED: "us-east-1",
+        CFGTEST_VISIBLE: "us-east-1",
+        CFGTEST_AKID: "AKIAFROMENV",
+      },
+    });
+    stack.defer(rig.stop);
+    const bearer = async (username) => {
+      const res = await fetch(`${rig.base}/auth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: "node-red-admin",
+          grant_type: "password",
+          scope: "",
+          username,
+          password: "pw-" + username,
+        }),
+      });
+      assert.equal(res.status, 200);
+      return { authorization: `Bearer ${(await res.json()).access_token}` };
+    };
+    const akids = [];
+    const url = await serve((req, res) => {
+      akids.push(scope(req)?.[0]);
+      req.resume();
+      res.writeHead(200, xml).end(stsOk);
+    });
+    const body = { id: "secCfg", region: "us-east-1", endpoint: url, credMode: "chain" };
+
+    // (a) permission: read is refused, * passes the check (and then runs the test).
+    const denied = await fetch(`${rig.base}/aws3-config/test`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(await bearer("reader")) },
+      body: JSON.stringify(body),
+    });
+    assert.ok([401, 403].includes(denied.status), `read user got ${denied.status}`);
+    assert.equal(akids.length, 0);
+    const allowed = await post(rig, body, { headers: await bearer("writer") });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.ok, true, JSON.stringify(allowed.body));
+    assert.deepEqual(akids, ["AKIAHOSTENV"], "chain mode uses the host keys");
+
+    // (b) envVarExcludes: the deployed node resolves the visible variable, not the excluded one.
+    await rig.deploy([tab, { id: "secCfg", type: "aws3-config", region: "us-east-1", endpoint: url }]);
+    assert.equal((await post(rig, { ...body, region: "${CFGTEST_VISIBLE}" })).body.ok, true);
+    const excluded = await post(rig, { ...body, region: "${CFGTEST_EXCLUDED}" });
+    assert.equal(excluded.body.code, "INVALID_CONFIG");
+    assert.match(excluded.body.message, /empty or not set/);
+
+    // A whole-value ${VAR} in a credential is resolved through the deployed node; without one it fails closed.
+    akids.length = 0;
+    const keys = { credMode: "keys", credentials: { accessKeyId: "${CFGTEST_AKID}", secretAccessKey: "s" } };
+    assert.equal((await post(rig, { ...body, ...keys })).body.ok, true);
+    assert.deepEqual(akids, ["AKIAFROMENV"]);
+    const undeployed = await post(rig, { ...body, ...keys, id: "secNone" });
+    assert.equal(undeployed.body.code, "INVALID_CONFIG");
+    assert.match(undeployed.body.message, /Deploy the configuration node first/);
+    assert.equal(akids.length, 1, "no request for the undeployed id");
+
+    // A named profile that does not exist fails, although the process has keys in its environment.
+    const missing = await post(rig, { ...body, credMode: "profile", profile: "no-such-profile" });
+    assert.equal(missing.body.code, "CredentialsProviderError");
+    assert.equal(akids.length, 1, "no request with the host keys");
+  },
+);

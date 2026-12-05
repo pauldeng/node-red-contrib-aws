@@ -28,7 +28,9 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 
 **Typical causes:**
 
-- In `aws3-config`: the region is empty. The endpoint is not an http or https URL, or it has a user name, a password, a query, or a fragment. The credential mode is not `chain` or `keys`. The mode `keys` has no access key ID or no secret key.
+- In `aws3-config`: the region is empty. The endpoint is not an http or https URL, or it has a user name, a password, a query, or a fragment. The credential mode is not `chain`, `profile`, or `keys`. The mode `profile` has no profile. The mode `keys` has no access key ID or no secret key.
+- In `aws3-config`: the Role ARN, the External ID, or the Session name does not have the AWS format. Max attempts is not an integer from 1 to 10. Retry mode is not `standard` or `adaptive`.
+- In `aws3-config`: a field that is only `${NAME}` refers to an environment variable that is not set. The error message names the field, not the variable. Set the variable in the environment of the Node-RED process, or in the environment variables of the flow, and restart Node-RED or deploy again. Text with spaces around `${NAME}` is not replaced. A variable that is set and empty is the same as an empty field. For the field Region, this gives "region is required".
 - In a service node: the operation is not known. The timeout is not a number from 1 to 900.
 - In `aws3-dynamodb`: All pages is not `true` or `false`. Max pages is not an integer from 1 to 1000.
 - In `aws3-secrets-manager`: Output is not `value` or `response`. Parse JSON is not `true` or `false`.
@@ -41,6 +43,26 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 3. Deploy the flow.
 
 The error message does not show the endpoint or a credential. It names the field.
+
+### Test connection
+
+The button Test connection in the `aws3-config` dialog shows `code: message`. The code is not a `msg.error.code`. The message is fixed text of this project.
+
+| Code                                                         | Cause and action                                                                                                                                                                          |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_CONFIG`                                             | A dialog value is not valid, or a `${NAME}` variable is empty or not set. The message names the field. If a field has `${NAME}` and the node is new, deploy the configuration node first. |
+| `InvalidClientTokenId`                                       | AWS does not know the access key ID. Correct the key.                                                                                                                                     |
+| `SignatureDoesNotMatch`                                      | The secret key does not match the access key ID. Enter the secret key again.                                                                                                              |
+| `ExpiredToken`                                               | The session token has expired. Enter a new token.                                                                                                                                         |
+| `AccessDenied`                                               | AWS denied the request. For a role, check the trust policy, the External ID, and the permission of the base credentials.                                                                  |
+| `CredentialsProviderError`                                   | The mode has no credentials. Check the environment, the profile, or the role of the host.                                                                                                 |
+| `ECONNREFUSED`, `ENOTFOUND`                                  | The endpoint is not reachable. Check the endpoint. The test uses the endpoint for STS too.                                                                                                |
+| `TIMEOUT`                                                    | The test did not finish in 10 seconds.                                                                                                                                                    |
+| `BUSY`                                                       | A test of the same configuration, or 4 tests, are running. Wait for them.                                                                                                                 |
+| `AWS_ERROR`                                                  | Another failure. Read the log of Node-RED with the debug level.                                                                                                                           |
+| `BAD_ORIGIN`, `BAD_CONTENT_TYPE`, `TOO_LARGE`, `BAD_REQUEST` | The server rejected the request. A reverse proxy must keep the `Host` header. If it changes the header, you get `BAD_ORIGIN`.                                                             |
+
+If the message of the browser is "The request failed (HTTP 401)", you are not logged in, or your user has no `flows.write` permission.
 
 ### INVALID_INPUT
 
@@ -181,6 +203,10 @@ The Region field is necessary. A wrong region gives `ResourceNotFoundException` 
 4. Make sure that the table or secret is in LocalStack. LocalStack data is separate from AWS data.
 
 The endpoint must not have a user name, a password, a query, or a fragment.
+
+### Retries are different from the SDK default
+
+The `aws3-config` node always sets Max attempts (default 3) and Retry mode (default `standard`). These values replace `AWS_MAX_ATTEMPTS`, `AWS_RETRY_MODE`, the retry settings of the profile, and the default of the SDK for each service. To restore a higher value, set the field Max attempts (up to 10).
 
 ### A status remains red
 

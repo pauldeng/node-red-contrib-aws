@@ -37,7 +37,7 @@ A service package lists the core package in `peerDependencies` only. It does not
 | The npm scope is `@pauldeng`.                  | It is the npm namespace of the owner.                                                       |
 | The packages have the same version.            | One monorepo (npm workspaces) holds all packages.                                           |
 | All packages use one `@aws-sdk/*` version.     | One copy of `@aws-sdk/core` and `@smithy/*` is in the install. The versions are exact pins. |
-| No `roleArn` or assume-role field.             | The default provider chain reads role profiles with `AWS_PROFILE`.                          |
+| The role is a field of `aws3-config`.          | It works for every credential mode, also for access keys. The SDK renews the credentials.   |
 | A message cannot change credentials or region. | This is a security boundary.                                                                |
 | LocalStack is the local test target.           | It runs DynamoDB and Secrets Manager. Real AWS is an opt-in test target.                    |
 
@@ -52,6 +52,8 @@ packages/core/            @pauldeng/node-red-contrib-aws
   lib/convert.js          normalize.
   lib/errors.js           AwsNodeError and the error classification.
   lib/validate.js         parseNumber and the checks of the configuration node.
+  lib/client-config.js    The SDK client config: credential provider, role, retry settings.
+  lib/test-connection.js  The admin route of the button Test connection.
   nodes/aws3-config.*     The configuration node (runtime and editor).
   templates/              The editor template for service package authors.
   test-kit/               The test kit for service package authors (subpath export ./test-kit).
@@ -99,25 +101,65 @@ The `aws3-config` node has these saved fields:
 
 - `region` (necessary).
 - `endpoint` (optional).
-- `credMode`: `chain` (the default) or `keys`.
+- `credMode`: `chain` (the default), `profile`, or `keys`.
+- `profile`: the profile name. It is necessary for the mode `profile`. The other modes ignore it.
+- `roleArn`, `externalId`, `sessionName` (optional): for every mode, the node assumes the role with `fromTemporaryCredentials`. The base credentials are the master credentials. The STS client of this call uses the region and the endpoint of the node.
+- `maxAttempts` (integer from 1 to 10, default 3) and `retryMode` (`standard`, the default, or `adaptive`). Every client gets them.
 
 The credentials `accessKeyId`, `secretAccessKey`, and `sessionToken` are Node-RED credentials. They are not in the flow file.
 
 Imported flows do not run the editor validators, so the runtime validates the fields. A field that is not valid gives `INVALID_CONFIG`:
 
 - `region` must be a non-empty string.
-- `credMode` must be `chain` or `keys`. A missing value means `chain`.
+- `credMode` must be `chain`, `profile`, or `keys`. A missing value means `chain`.
 - `endpoint` must be empty or an http or https URL without a user name, a password, a query, or a fragment.
+- The mode `profile` needs a non-empty `profile`.
 - The mode `keys` needs a non-empty `accessKeyId` and `secretAccessKey`. The node omits an empty `sessionToken`.
+- `roleArn`, `externalId`, and `sessionName` must be empty or match the AWS format. `externalId` and `sessionName` are checked also without a role.
+- `maxAttempts` must be an integer from 1 to 10. `retryMode` must be `standard` or `adaptive`. A missing value means the default.
 
-The error messages are static. They never contain the endpoint or a credential.
+The error messages are static. They never contain the endpoint, a profile, or a credential.
+
+`lib/validate.js` makes plain settings of the fields. `lib/client-config.js` makes the SDK client config of the settings. The deploy and the test request use the same two functions.
+
+#### Environment variables
+
+Node-RED 5.0.10 replaces a property that is only `${NAME}` before it calls the constructor of a node. The function is `mapEnvVarProperties` in `@node-red/runtime/lib/flows/util.js`. The code of this project does not substitute at deploy.
+
+Node-RED also replaces a credential that is only `${NAME}`. It does this in `createNode` in `@node-red/runtime/lib/nodes/index.js`, when it attaches `node.credentials`. The test request does the same for the three credential fields of the dialog. See "Test connection".
+
+- If the variable is not set, Node-RED leaves the text `${NAME}` in the property.
+- If the variable is set and empty, the property is an empty string.
+- The six fields `region`, `endpoint`, `profile`, `roleArn`, `externalId`, and `sessionName` accept the pattern `${NAME}` in the editor.
+- At run time, a value that still looks like `${NAME}` gives `INVALID_CONFIG` ("refers to an environment variable that is not set").
+- Text with spaces around `${NAME}` is not replaced, so the editor and the run time reject it.
+- No documented API can show a variable that is set and empty. At deploy, for an optional field, an empty variable is the same as an empty field. The test request rejects it.
+
+#### Test connection
+
+The route `POST aws3-config/test` of `RED.httpAdmin` has the permission `flows.write`, because it can use stored credentials with an endpoint that the caller chooses. This is the power of a deploy. The editor calls it with `$.ajax` and a relative URL, so the bearer token and the origin of the editor apply.
+
+- The request has only JSON. The server rejects these requests:
+  - Another content type (415).
+  - An `Origin` header that is not the host of the request (403).
+  - A request without `Content-Length` (400).
+  - A body larger than 16 kB (413).
+  - A field of the wrong type, or an unknown field (400).
+- The admin app of Node-RED has parsed the body already (up to `apiMaxLength`), so the size check uses the declared length.
+- The route of a node is in a sub-app that Node-RED mounts after the body parsers. A body that is not valid JSON, or larger than `apiMaxLength`, fails in the parser. The route cannot catch this. Node-RED then sends its own error page, as for every admin route. Outside production, the page can show a short part of the body to the sender.
+- The server resolves each whole-value `${NAME}` in a field or in a credential (`accessKeyId`, `secretAccessKey`, `sessionToken`) with `RED.util.evaluateNodeProperty(value, "env", node)`. It does this only with a deployed node of the type `aws3-config` with the same id. Node-RED then reads the variable through the global flow, and the setting `envVarExcludes` applies. For another id, the field gives a static `INVALID_CONFIG` that tells the user to deploy the configuration node first. An unset or empty variable gives `INVALID_CONFIG`. The profile is read only in the mode `profile`.
+- The dialog sends the password fields as `__PWRD__` (the Node-RED placeholder for a saved password) when the user did not change them. The server then reads `credentials` of the deployed `aws3-config` node (the values that the deploy uses). It never changes them. A value of `has_<name>: true` with an empty value has the same meaning.
+- The server validates with `resolveSettings`, makes one temporary `STSClient`, and calls `GetCallerIdentity` with a limit of 10 seconds. It always destroys the client. At most one test for each config id and 4 tests in total run (`BUSY`, 429). The message of an error of the SDK, of the credential provider, or of the endpoint never goes to the response. Only a static `INVALID_CONFIG` text of the validation can. The result is `ok` only if the account has 12 digits and the ARN is an `iam` or `sts` ARN of the form `arn:<partition>:(iam|sts)::<12 digits>:<resource>`. Any other response gives `AWS_ERROR`.
+- The response has `Cache-Control: no-store`. It is `{ ok: true, account, arn }` or `{ ok: false, code, message }`. The message is static text of this project. It never contains SDK text, a secret, or the endpoint. The server never logs or echoes the request.
+- The test uses the endpoint of the dialog for STS too. An endpoint that is only for one service makes the test fail.
 
 The constructor never throws. It stores a validation error in `configError`. The `client()` function throws this error. Node-RED starts configuration nodes before flow nodes. Each service node reads `configError` in its constructor and latches it.
 
 The configuration node owns the SDK clients until it closes:
 
-- It keeps one credential provider (`fromNodeProviderChain()` for the mode `chain`).
+- It keeps one credential provider (`fromNodeProviderChain()` for the mode `chain`, `fromIni({ profile })` for the mode `profile`). The mode `profile` never uses the credentials of the host environment. A role wraps the provider.
 - It creates a raw client for each client class on first use. It keeps one wrapped client for each node type. Two node types with different `wrapClient` functions on one client class never get the same client.
+- It writes a debug line when it creates or destroys a client. The line has the class name only.
 - When it closes, it sets a `closing` flag, calls `destroy()` on each raw client, and clears both caches. A failed `destroy()` logs a warning, and the other clients still close. A `client()` call after this point throws `NO_CONFIG`.
 
 A redeploy of the configuration node makes new clients. The service nodes cancel their own in-flight messages when they close.

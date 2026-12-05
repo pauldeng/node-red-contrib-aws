@@ -3,8 +3,11 @@
 // aws3-config dialog: persist and reopen (credentials stay out of /flows), credMode toggle, validators in the open
 // dialog and on saved state, imported node without optional properties, both themes, wide and narrow.
 const fs = require("node:fs/promises");
+const http = require("node:http");
+const { once } = require("node:events");
 const { test, expect, useNodeRed } = require("./fixtures");
 const E = require("./editor");
+const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const nr = useNodeRed();
 
@@ -27,6 +30,11 @@ test("persist and reopen: every field survives, credentials never reach /flows",
   await E.setField(page, `#${P}-accessKeyId`, "AKIAE2ETESTKEY");
   await E.setField(page, `#${P}-secretAccessKey`, "e2e-secret-value");
   await E.setField(page, `#${P}-sessionToken`, "e2e-token-value");
+  await E.setField(page, `#${P}-roleArn`, "arn:aws:iam::123456789012:role/e2e");
+  await E.setField(page, `#${P}-externalId`, "${E2E_EXTERNAL_ID}");
+  await E.setField(page, `#${P}-sessionName`, "e2e-session");
+  await E.setField(page, `#${P}-maxAttempts`, "5");
+  await page.selectOption(`#${P}-retryMode`, "adaptive");
   await E.closeDialog(page, { config: true });
   await E.deployFromEditor(page, nr);
 
@@ -36,6 +44,11 @@ test("persist and reopen: every field survives, credentials never reach /flows",
     region: "eu-west-2",
     endpoint: "http://127.0.0.1:4566",
     credMode: "keys",
+    roleArn: "arn:aws:iam::123456789012:role/e2e",
+    externalId: "${E2E_EXTERNAL_ID}",
+    sessionName: "e2e-session",
+    maxAttempts: "5",
+    retryMode: "adaptive",
   });
   const raw = JSON.stringify(await nr.api("GET", "/flows"));
   for (const secret of ["AKIAE2ETESTKEY", "e2e-secret-value", "e2e-token-value"]) {
@@ -58,19 +71,37 @@ test("persist and reopen: every field survives, credentials never reach /flows",
   await expect(page.locator(`#${P}-secretAccessKey`)).toHaveValue("__PWRD__");
   await expect(page.locator(`#${P}-sessionToken`)).toHaveValue("__PWRD__");
   await E.expectRows(page, P, { accessKeyId: true, secretAccessKey: true, sessionToken: true });
+  await expect(page.locator(`#${P}-roleArn`)).toHaveValue("arn:aws:iam::123456789012:role/e2e");
+  await expect(page.locator(`#${P}-externalId`)).toHaveValue("${E2E_EXTERNAL_ID}");
+  await expect(page.locator(`#${P}-sessionName`)).toHaveValue("e2e-session");
+  await expect(page.locator(`#${P}-maxAttempts`)).toHaveValue("5");
+  await expect(page.locator(`#${P}-retryMode`)).toHaveValue("adaptive");
+  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { save: false, config: true });
 });
 
-test("credMode toggle: chain hides the key rows, keys shows them", async ({ page }) => {
+test("credMode toggle: chain hides the key and profile rows, profile shows the profile, keys shows the keys", async ({
+  page,
+}) => {
   await nr.deploy(flow);
   await E.gotoEditor(page, nr);
   await E.openConfig(page, "aws3-config", "cfg1");
   await expect(page.locator(`#${P}-credMode`)).toHaveValue("chain");
-  await E.expectRows(page, P, { accessKeyId: false, secretAccessKey: false, sessionToken: false });
+  const rows = (profile, keys) => ({ profile, accessKeyId: keys, secretAccessKey: keys, sessionToken: keys });
+  await E.expectRows(page, P, rows(false, false));
+  await page.selectOption(`#${P}-credMode`, "profile");
+  await E.expectRows(page, P, rows(true, false));
   await page.selectOption(`#${P}-credMode`, "keys");
-  await E.expectRows(page, P, { accessKeyId: true, secretAccessKey: true, sessionToken: true });
+  await E.expectRows(page, P, rows(false, true));
   await page.selectOption(`#${P}-credMode`, "chain");
-  await E.expectRows(page, P, { accessKeyId: false, secretAccessKey: false, sessionToken: false });
+  await E.expectRows(page, P, rows(false, false));
+  await E.expectRows(page, P, {
+    roleArn: true,
+    externalId: true,
+    sessionName: true,
+    maxAttempts: true,
+    retryMode: true,
+  });
   await E.closeDialog(page, { save: false, config: true });
 });
 
@@ -89,13 +120,15 @@ test("old flow without optional properties (name, endpoint, credMode): opens wit
   await expect(page.locator(`#${P}-region`)).toHaveValue("us-west-2");
   await expect(page.locator(`#${P}-endpoint`)).toHaveValue("");
   await expect(page.locator(`#${P}-credMode`)).toHaveValue("chain");
+  await expect(page.locator(`#${P}-retryMode`)).toHaveValue("standard");
+  await expect(page.locator(`#${P}-maxAttempts`)).toHaveValue("");
   await E.expectRows(page, P, { accessKeyId: false, secretAccessKey: false, sessionToken: false });
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { config: true });
   expect(await page.evaluate(() => RED.nodes.node("cfg1").credMode)).toBe("chain"); // saved as chain
 });
 
-test("validators in the open dialog mark region and endpoint", async ({ page }) => {
+test("validators in the open dialog mark region, endpoint, role, retry and profile", async ({ page }) => {
   await nr.deploy(flow);
   await E.gotoEditor(page, nr);
   await E.openConfig(page, "aws3-config", "cfg1");
@@ -112,25 +145,71 @@ test("validators in the open dialog mark region and endpoint", async ({ page }) 
     [`#${P}-endpoint`, "https://vpce.example.com", true],
     [`#${P}-endpoint`, "", true],
     [`#${P}-endpoint`, "   ", true],
+    [`#${P}-region`, "${AWS_REGION}", true], // a whole-value variable
+    [`#${P}-region`, " ${AWS_REGION}", false], // Node-RED does not replace it
+    [`#${P}-region`, "us-east-1", true],
+    [`#${P}-endpoint`, "${AWS_ENDPOINT}", true],
+    [`#${P}-roleArn`, "role", false],
+    [`#${P}-roleArn`, "arn:aws:iam::123456789012:role/name", true],
+    [`#${P}-roleArn`, "${ROLE}", true],
+    [`#${P}-roleArn`, "", true],
+    [`#${P}-externalId`, "x", false],
+    [`#${P}-externalId`, "abc-123", true],
+    [`#${P}-sessionName`, "a/b", false],
+    [`#${P}-sessionName`, "my-session", true],
+    [`#${P}-maxAttempts`, "0", false],
+    [`#${P}-maxAttempts`, "11", false],
+    [`#${P}-maxAttempts`, "5", true],
+    [`#${P}-maxAttempts`, "", true],
   ];
   for (const [sel, value, valid] of cases) {
     await E.setField(page, sel, value);
     await (valid ? E.noError(page, sel) : E.hasError(page, sel));
   }
+  // The profile is required only in the mode profile.
+  await E.noError(page, `#${P}-profile`);
+  await page.selectOption(`#${P}-credMode`, "profile");
+  await E.hasError(page, `#${P}-profile`);
+  await E.setField(page, `#${P}-profile`, "dev");
+  await E.noError(page, `#${P}-profile`);
   await E.closeDialog(page, { save: false, config: true });
 });
 
 test("validators in the open dialog: a saved credMode that is not valid is marked", async ({ page }) => {
   await nr.deploy([
     E.TAB,
-    { ...E.CONFIG, credMode: "profile" },
+    { ...E.CONFIG, credMode: "bogus" },
     E.service("aws3-dynamodb", "ddb1", { operation: "get" }),
   ]);
   await E.gotoEditor(page, nr);
   await E.openConfig(page, "aws3-config", "cfg1");
   await E.hasError(page, `#${P}-credMode`);
+  // Test connection sends nothing for a select without a valid option.
+  let sent = false;
+  await page.route("**/aws3-config/test", (route) => ((sent = true), route.abort()));
+  await page.locator("#aws3-config-test").click();
+  await expect(page.locator("#aws3-config-test-result")).toContainText("Select a valid credential mode");
+  expect(sent).toBe(false);
   await page.selectOption(`#${P}-credMode`, "keys");
   await E.noError(page, `#${P}-credMode`);
+  await E.closeDialog(page, { save: false, config: true });
+});
+
+test("validators in the open dialog: an imported false is not replaced by the default", async ({ page }) => {
+  await nr.deploy([
+    E.TAB,
+    { ...E.CONFIG, credMode: false, retryMode: 0 },
+    E.service("aws3-dynamodb", "ddb1", { operation: "get" }),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openConfig(page, "aws3-config", "cfg1");
+  await E.hasError(page, `#${P}-credMode`);
+  // Test connection sends nothing: false and 0 are not undefined, null or "".
+  let sent = false;
+  await page.route("**/aws3-config/test", (route) => ((sent = true), route.abort()));
+  await page.locator("#aws3-config-test").click();
+  await expect(page.locator("#aws3-config-test-result")).toContainText("Select a valid credential mode");
+  expect(sent).toBe(false);
   await E.closeDialog(page, { save: false, config: true });
 });
 
@@ -145,7 +224,12 @@ test("validators on saved state: the config node is invalid, a valid one is not"
     cfg("ftp", { endpoint: "ftp://example.com" }),
     cfg("userInfo", { endpoint: "http://user:pw@127.0.0.1:4566" }),
     cfg("notUrl", { endpoint: "not a url" }),
-    cfg("badMode", { credMode: "profile" }),
+    cfg("badMode", { credMode: "bogus" }),
+    cfg("noProfile", { credMode: "profile" }),
+    cfg("profile", { credMode: "profile", profile: "dev" }),
+    cfg("badRole", { roleArn: "role" }),
+    cfg("badRetry", { maxAttempts: "11", retryMode: "fast" }),
+    cfg("envs", { region: "${R}", endpoint: "${E}", credMode: "profile", profile: "${P}", roleArn: "${A}" }),
     E.service("aws3-dynamodb", "ddb1", { operation: "get" }),
   ]);
   await E.gotoEditor(page, nr);
@@ -158,11 +242,16 @@ test("validators on saved state: the config node is invalid, a valid one is not"
     userInfo: "endpoint",
     notUrl: "endpoint",
     badMode: "credMode",
+    noProfile: "profile",
+    profile: null,
+    badRole: "roleArn",
+    badRetry: "maxAttempts,retryMode",
+    envs: null,
   };
   for (const [id, bad] of Object.entries(expected)) {
     const state = await E.nodeState(page, id);
     expect(state.valid, id).toBe(bad === null);
-    expect(state.errors, id).toEqual(bad === null ? [] : [bad]);
+    expect(state.errors, id).toEqual(bad === null ? [] : bad.split(","));
   }
 });
 
@@ -194,9 +283,109 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.openConfig(page, "aws3-config", "cfg1");
       await E.expectRows(page, P, { accessKeyId: true, secretAccessKey: true, sessionToken: true });
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+      // No keys are stored: the server answers INVALID_CONFIG, and the dialog shows it next to the button.
+      await page.locator("#aws3-config-test").click();
+      await expect(page.locator("#aws3-config-test-result")).toContainText("INVALID_CONFIG");
+      await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
       await E.assertNoOverflow(page);
       await page.screenshot({ path: `${E.SHOTS}/aws3-config-${theme}-${vp.name}.png` });
       await E.closeDialog(page, { save: false, config: true });
     }
   }
+});
+
+// ---- Test connection --------------------------------------------------------------------------------------------
+const result = (page) => page.locator("#aws3-config-test-result");
+const xml = { "content-type": "text/xml" };
+const stsOk =
+  '<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/stub</Arn><UserId>U</UserId><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>';
+
+test("test connection with an unchanged saved secret: the server uses the stored credentials (stub STS)", async ({
+  page,
+}) => {
+  // Fake: LocalStack ignores secrets, so only a stub that reads the request can show which session token was sent.
+  const tokens = [];
+  const stub = http.createServer((req, res) => {
+    tokens.push(req.headers["x-amz-security-token"]);
+    req.resume();
+    res.writeHead(200, xml).end(stsOk);
+  });
+  stub.listen(0, "127.0.0.1");
+  await once(stub, "listening");
+  try {
+    await nr.deploy([
+      E.TAB,
+      {
+        ...E.CONFIG,
+        id: "cfgStored",
+        endpoint: `http://127.0.0.1:${stub.address().port}`,
+        credMode: "keys",
+        credentials: { accessKeyId: "AKIASTORED", secretAccessKey: "stored-secret", sessionToken: "stored-token" },
+      },
+      E.service("aws3-dynamodb", "ddb1", { aws: "cfgStored", operation: "get" }),
+    ]);
+    await E.gotoEditor(page, nr, "dark");
+    await E.fitViewport(page, E.VIEWPORTS[1]);
+    await E.openConfig(page, "aws3-config", "cfgStored");
+    await expect(page.locator(`#${P}-secretAccessKey`)).toHaveValue("__PWRD__");
+    await page.locator("#aws3-config-test").click();
+    await expect(result(page)).toContainText("Connected. Account 123456789012");
+    expect(tokens).toEqual(["stored-token"]);
+    await E.assertNoOverflow(page);
+    await page.screenshot({ path: `${E.SHOTS}/aws3-config-test-ok-dark-narrow.png` });
+    // A changed password is sent as typed.
+    await E.setField(page, `#${P}-sessionToken`, "typed-token");
+    const second = once(stub, "request");
+    await page.locator("#aws3-config-test").click();
+    await second;
+    expect(tokens[1]).toBe("typed-token");
+    await E.closeDialog(page, { save: false, config: true });
+  } finally {
+    stub.closeAllConnections();
+    stub.close();
+  }
+});
+
+// The AWS-backed tests use the same target and skip rule as the runtime tier. In CI without a target they skip
+// (a fork pull request has no secret); the runtime job is skipped there.
+let skip;
+try {
+  skip = skipReason();
+} catch (err) {
+  // Only the explicit case "CI without a token" skips. Any other target error (for example a real AWS setting) fails.
+  if (!err.message.startsWith("no AWS test target in CI")) throw err;
+  skip = err.message;
+}
+test.describe("against LocalStack or AWS", () => {
+  test.skip(Boolean(skip), skip);
+  let target;
+  test.beforeAll(async () => {
+    test.setTimeout(180_000); // starts LocalStack when AWS_ENDPOINT_URL is not set
+    target = await startTarget();
+  });
+  test.afterAll(async () => {
+    await target?.stop();
+  });
+
+  test("test connection with unsaved dialog values reaches the endpoint and shows the account", async ({ page }) => {
+    test.skip(target.mode === "real", "LocalStack accepts the dummy keys; real AWS needs real keys");
+    await nr.deploy(flow);
+    await E.gotoEditor(page, nr);
+    await E.openConfig(page, "aws3-config"); // a new node: nothing is saved
+    await E.setField(page, `#${P}-region`, target.region);
+    await E.setField(page, `#${P}-endpoint`, target.endpoint);
+    await page.selectOption(`#${P}-credMode`, "keys");
+    await E.setField(page, `#${P}-accessKeyId`, "test");
+    await E.setField(page, `#${P}-secretAccessKey`, "test");
+    await page.locator("#aws3-config-test").click();
+    await expect(result(page)).toContainText("Connected. Account 000000000000");
+    await expect(result(page)).toHaveClass(/aws3-config-ok/);
+    await page.screenshot({ path: `${E.SHOTS}/aws3-config-test-ok-light.png` });
+    // A role in the same dialog values: STS returns the assumed role.
+    await E.setField(page, `#${P}-roleArn`, "arn:aws:iam::000000000000:role/e2e-role");
+    await E.setField(page, `#${P}-sessionName`, "e2e-session");
+    await page.locator("#aws3-config-test").click();
+    await expect(result(page)).toContainText("assumed-role/e2e-role/e2e-session");
+    await E.closeDialog(page, { save: false, config: true });
+  });
 });

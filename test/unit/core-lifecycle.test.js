@@ -6,6 +6,9 @@ const { once } = require("node:events");
 const { registerService, AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
 const configModule = require("../../packages/core/nodes/aws3-config");
 
+// The parts of RED that the aws3-config module uses when it loads: the admin route and the debug log.
+const adminStub = { httpAdmin: { post() {} }, auth: { needsPermission: () => () => {} } };
+
 function setup(spec, configs) {
   let Ctor;
   const RED = {
@@ -178,10 +181,12 @@ test("close first beats a success and an AwsNodeError that settle in the close w
 test("aws3-config close destroys every raw client once and drops the caches", () => {
   let Ctor;
   const RED = {
+    ...adminStub,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.debug = () => {};
       },
       registerType: (_t, ctor) => (Ctor = ctor),
     },
@@ -213,10 +218,12 @@ test("aws3-config close: a destroy() that throws does not leak the other clients
   let Ctor;
   const warnings = [];
   const RED = {
+    ...adminStub,
     nodes: {
       createNode(node) {
         node.handlers = {};
         node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.debug = () => {};
         node.warn = (m) => warnings.push(m);
       },
       registerType: (_t, ctor) => (Ctor = ctor),

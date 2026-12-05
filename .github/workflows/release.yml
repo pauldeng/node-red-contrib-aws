@@ -70,6 +70,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         timeout-minutes: 6
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
       - name: Check the tarballs
         run: |
           for dir in core dynamodb secrets-manager; do

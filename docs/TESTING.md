@@ -9,13 +9,13 @@ This document describes the test tiers, the test targets, and the setup. For the
 | check   | `scripts/check-*.mjs` | Package metadata, editor contract, async style        | Nothing                                           | `npm run check`        |
 | unit    | `test/unit`           | Pure logic                                            | Nothing                                           | `npm run test:unit`    |
 | runtime | `test/runtime`        | Node behavior in a real Node-RED against AWS services | LocalStack (Docker) or real AWS                   | `npm run test:runtime` |
-| e2e     | `test/e2e`            | Editor dialogs and validators in Chromium             | Playwright Chromium                               | `npm run test:e2e`     |
+| e2e     | `test/e2e`            | Editor dialogs and validators in Chromium             | Playwright Chromium. LocalStack is optional       | `npm run test:e2e`     |
 | release | `test/release`        | The `npm pack` tarballs in a clean Node-RED install   | Network. LocalStack or real AWS for the AWS tests | `npm run test:release` |
 
 - `npm test` runs `check`, `unit`, and `runtime` one time.
 - `npm run lint` and `npm run format:check` check the source and the Markdown.
 - A focused run of one runtime file is `node --test --test-concurrency=1 test/runtime/<file>.test.js`.
-- The e2e tests do not call AWS. Each spec starts its own Node-RED. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
+- The e2e tests start their own Node-RED for each spec file. Most of them call no AWS. The tests in the group "against LocalStack or AWS" of `aws3-config.spec.js` use the same target and the same skip rule as the runtime tier (`test/helpers/aws-target.js`). They start a LocalStack container if you set `LOCALSTACK_AUTH_TOKEN` and not `AWS_ENDPOINT_URL`. Without a target they skip. In CI, a missing target also skips them (a pull request from a fork has no secret). The runtime job is skipped there. To use one container for both tiers, start LocalStack and set `AWS_ENDPOINT_URL`. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
 - Tests wait for events. They do not wait for a fixed time.
 
 ## Local setup (LocalStack)

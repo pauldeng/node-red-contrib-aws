@@ -141,7 +141,7 @@ Copy `templates/service-node.html` from the core package. It is in the installed
 Put one example flow in `examples/`. It is a JSON file with an array of nodes. Use these nodes:
 
 - A `tab` node.
-- An `aws3-config` node with the saved properties `region` (necessary), `endpoint` (optional, empty for public AWS), and `credMode` (`chain` or `keys`). Do not put credentials in the file. The default `chain` mode reads them from the environment.
+- An `aws3-config` node with the saved properties `region` (necessary), `endpoint` (optional, empty for public AWS), and `credMode` (`chain`, `profile`, or `keys`; with `profile`, also `profile`). Read [the contract of the configuration node](ARCHITECTURE.md#the-configuration-node-and-client-ownership) for the other fields. Do not put credentials in the file. The default `chain` mode reads them from the environment.
 - An Inject node. The payload of an Inject node is a number by default, and a number fails with `INVALID_INPUT`. Set the payload to a JSON object, for example `{}`.
 - Your node. The saved properties are `aws` (the id of the `aws3-config` node), `operation`, `timeout`, and your own properties.
 - A Debug node.

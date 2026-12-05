@@ -1,72 +1,178 @@
 <script type="text/javascript">
-  RED.nodes.registerType("aws3-config", {
-    category: "config",
-    defaults: {
-      name: { value: "" },
-      // The validators follow packages/core/lib/validate.js (resolveSettings): keep both in step.
-      region: {
-        value: "us-east-1",
-        required: true,
-        validate: function (v) {
-          return typeof v === "string" && v.trim() !== "";
-        },
-      },
-      endpoint: {
-        value: "",
-        validate: function (v) {
-          if (v === undefined || v === null) return true;
-          if (typeof v !== "string") return false;
-          if (v.trim() === "") return true;
-          try {
-            const url = new URL(v.trim());
-            return (
-              (url.protocol === "http:" || url.protocol === "https:") &&
-              !url.username &&
-              !url.password &&
-              !/[?#]/.test(v)
-            );
-          } catch {
-            return false;
-          }
-        },
-      },
-      credMode: {
-        value: "chain",
-        validate: function (v) {
-          // In the open dialog, the select holds only chain or keys. It reads null for a saved value that is not
-          // valid, and the dialog must show the error.
-          if ($("#node-config-input-credMode").length) return v === "chain" || v === "keys";
-          return v === undefined || v === null || v === "" || v === "chain" || v === "keys";
-        },
-      },
-    },
-    credentials: {
-      accessKeyId: { type: "text" },
-      secretAccessKey: { type: "password" },
-      sessionToken: { type: "password" },
-    },
-    oneditprepare: function () {
-      if (!this.credMode) $("#node-config-input-credMode").val("chain"); // imported flow without credMode
-      const show = () => {
-        $(".aws3-config-keys").toggle($("#node-config-input-credMode").val() === "keys");
+  (function () {
+    // A whole-value ${NAME}. Node-RED replaces it at deploy. A value with spaces around it is not replaced.
+    const ENV = /^\$\{[^}\s]+\}$/;
+    const padded = (v) => typeof v === "string" && !ENV.test(v) && ENV.test(v.trim());
+    // An optional text field: empty, a whole-value ${NAME}, or a value that matches the pattern.
+    const optional = (pattern) =>
+      function (v) {
+        if (v === undefined || v === null) return true;
+        if (typeof v !== "string" || padded(v)) return false;
+        return v.trim() === "" || ENV.test(v) || pattern.test(v.trim());
       };
-      $("#node-config-input-credMode").on("change", show);
-      show();
-    },
-    label: function () {
-      return this.name || this.region || "aws3-config";
-    },
-  });
+    // In the open dialog, a select holds only valid options. It reads null for a saved value that is not valid, and the
+    // dialog must show the error.
+    const inOptions = (id, options) =>
+      function (v) {
+        if ($("#node-config-input-" + id).length) return options.includes(v);
+        return v === undefined || v === null || v === "" || options.includes(v);
+      };
+
+    RED.nodes.registerType("aws3-config", {
+      category: "config",
+      defaults: {
+        name: { value: "" },
+        // The validators follow packages/core/lib/validate.js (resolveSettings): keep both in step.
+        region: {
+          value: "us-east-1",
+          required: true,
+          validate: function (v) {
+            return typeof v === "string" && v.trim() !== "" && !padded(v);
+          },
+        },
+        endpoint: {
+          value: "",
+          validate: function (v) {
+            if (v === undefined || v === null) return true;
+            if (typeof v !== "string" || padded(v)) return false;
+            if (v.trim() === "" || ENV.test(v)) return true;
+            try {
+              const url = new URL(v.trim());
+              return (
+                (url.protocol === "http:" || url.protocol === "https:") &&
+                !url.username &&
+                !url.password &&
+                !/[?#]/.test(v)
+              );
+            } catch {
+              return false;
+            }
+          },
+        },
+        credMode: { value: "chain", validate: inOptions("credMode", ["chain", "profile", "keys"]) },
+        profile: {
+          value: "",
+          validate: function (v) {
+            const mode = $("#node-config-input-credMode").length
+              ? $("#node-config-input-credMode").val()
+              : this.credMode;
+            if (mode !== "profile") return true; // a hidden field: the runtime ignores it
+            return typeof v === "string" && v.trim() !== "" && !padded(v);
+          },
+        },
+        roleArn: { value: "", validate: optional(/^arn:aws[a-z-]*:iam::\d{12}:role\/\S+$/) },
+        externalId: { value: "", validate: optional(/^[\w+=,.@:/-]{2,1224}$/) },
+        sessionName: { value: "", validate: optional(/^[\w+=,.@-]{2,64}$/) },
+        maxAttempts: {
+          value: "3",
+          validate: function (v) {
+            if (v === undefined || v === null || v === "") return true;
+            const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v.trim()) : NaN;
+            return Number.isInteger(n) && n >= 1 && n <= 10;
+          },
+        },
+        retryMode: { value: "standard", validate: inOptions("retryMode", ["standard", "adaptive"]) },
+      },
+      credentials: {
+        accessKeyId: { type: "text" },
+        secretAccessKey: { type: "password" },
+        sessionToken: { type: "password" },
+      },
+      oneditprepare: function () {
+        const node = this;
+        // Imported flow without these properties: the editor clears a select for a missing value.
+        // Only undefined, null and "" get the default (as resolveSettings): a false or 0 stays invalid.
+        const unset = (v) => v === undefined || v === null || v === "";
+        if (unset(this.credMode)) $("#node-config-input-credMode").val("chain");
+        if (unset(this.retryMode)) $("#node-config-input-retryMode").val("standard");
+        const val = (name) => $("#node-config-input-" + name).val() ?? "";
+        const show = () => {
+          $(".aws3-config-keys").toggle(val("credMode") === "keys");
+          $(".aws3-config-profile").toggle(val("credMode") === "profile");
+        };
+        $("#node-config-input-credMode").on("change", show);
+        show();
+        // Test connection: sends the values of the dialog (also unsaved) to the Node-RED server. An unchanged
+        // password is the placeholder __PWRD__: the server takes the stored value.
+        $("#aws3-config-test").on("click", function () {
+          const result = $("#aws3-config-test-result").removeClass("aws3-config-ok aws3-config-fail");
+          const body = { id: node.id, credMode: val("credMode") };
+          for (const name of [
+            "region",
+            "endpoint",
+            "profile",
+            "roleArn",
+            "externalId",
+            "sessionName",
+            "maxAttempts",
+            "retryMode",
+          ]) {
+            body[name] = String(val(name));
+          }
+          if (
+            !["chain", "profile", "keys"].includes(body.credMode) ||
+            !["standard", "adaptive"].includes(body.retryMode)
+          ) {
+            result.addClass("aws3-config-fail").text("Select a valid credential mode and retry mode first.");
+            return;
+          }
+          if (body.credMode === "keys") {
+            body.credentials = {
+              accessKeyId: val("accessKeyId"),
+              secretAccessKey: val("secretAccessKey"),
+              sessionToken: val("sessionToken"),
+            };
+          }
+          const button = $(this).prop("disabled", true);
+          const done = (ok, text) => {
+            button.prop("disabled", false);
+            result.addClass(ok ? "aws3-config-ok" : "aws3-config-fail").text(text);
+            result[0].scrollIntoView({ block: "nearest" }); // the dialog body scrolls in a narrow window
+          };
+          result.text("Testing...");
+          $.ajax({
+            url: "aws3-config/test",
+            method: "POST",
+            contentType: "application/json",
+            data: JSON.stringify(body),
+            dataType: "json",
+            timeout: 15000,
+            success: (r) => done(r.ok, r.ok ? `Connected. Account ${r.account}, ${r.arn}` : `${r.code}: ${r.message}`),
+            error: (xhr) => {
+              const r = xhr.responseJSON;
+              done(false, r?.code ? `${r.code}: ${r.message}` : `The request failed (HTTP ${xhr.status}).`);
+            },
+          });
+        });
+      },
+      label: function () {
+        return this.name || this.region || "aws3-config";
+      },
+    });
+  })();
 </script>
 
 <script type="text/html" data-template-name="aws3-config">
+  <style>
+    .aws3-config-ok {
+      color: var(--red-ui-text-color-success);
+    }
+    .aws3-config-fail {
+      color: var(--red-ui-text-color-error);
+    }
+    #aws3-config-test-result {
+      display: block;
+      margin-top: 6px;
+      overflow-wrap: anywhere;
+    }
+  </style>
   <div class="form-row">
     <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
     <input type="text" id="node-config-input-name" placeholder="Name" />
   </div>
   <div class="form-row">
     <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
-    <input type="text" id="node-config-input-region" placeholder="us-east-1" />
+    <input type="text" id="node-config-input-region" placeholder="us-east-1 or ${AWS_REGION}" />
   </div>
   <div class="form-row">
     <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
@@ -76,8 +182,13 @@
     <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
     <select id="node-config-input-credMode">
       <option value="chain">Default provider chain</option>
+      <option value="profile">Named profile</option>
       <option value="keys">Access keys</option>
     </select>
+  </div>
+  <div class="form-row aws3-config-profile">
+    <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+    <input type="text" id="node-config-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
   </div>
   <div class="form-row aws3-config-keys">
     <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
@@ -91,17 +202,50 @@
     <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
     <input type="password" id="node-config-input-sessionToken" autocomplete="new-password" placeholder="optional" />
   </div>
+  <div class="form-row">
+    <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
+    <input type="text" id="node-config-input-roleArn" placeholder="optional" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
+    <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
+    <input type="text" id="node-config-input-sessionName" placeholder="optional" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
+    <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>
+    <select id="node-config-input-retryMode">
+      <option value="standard">Standard</option>
+      <option value="adaptive">Adaptive</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <button type="button" id="aws3-config-test" class="red-ui-button">
+      <i class="fa fa-plug"></i> Test connection
+    </button>
+    <span id="aws3-config-test-result" role="status"></span>
+  </div>
 </script>
 
 <script type="text/markdown" data-help-name="aws3-config">
-  This node stores the region, endpoint, and credentials for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
+  This node stores the region, endpoint, credentials, and retry settings for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
 
   ### Properties
 
   : Region (string) : AWS region, for example `us-east-1`.
   : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name, a password, a query, or a fragment in the URL. The endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust. Leave the field empty to use the public AWS endpoint.
-  : Credentials (string) : `Default provider chain` or `Access keys`.
+  : Credentials (string) : `Default provider chain`, `Named profile`, or `Access keys`.
+  : Profile (string) : The profile name for `Named profile`.
   : Access key ID, Secret key, Session token (string) : Fields for `Access keys`. The access key ID and the secret key are necessary. You can leave the session token empty.
+  : Role ARN, External ID, Session name (string) : Optional. If you enter a role ARN, the node uses the credentials above to assume this role. The external ID and the session name are optional.
+  : Max attempts (integer) : The number of times that the SDK tries a request, from 1 to 10. The default is 3.
+  : Retry mode (string) : `Standard` (the default) or `Adaptive`.
 
   ### Details
 
@@ -115,15 +259,46 @@
   - The files `~/.aws/credentials` and `~/.aws/config`.
   - An ECS or EC2 role.
 
+  #### Named profile
+
+  The node reads the credentials of the named profile in `~/.aws/credentials` and `~/.aws/config`. It uses the same sources as the default provider chain for this profile.
+
   #### Access keys
 
   The node uses the keys that you enter. Node-RED stores them as credentials. The exported flow does not contain them.
 
+  #### Role
+
+  The AWS Security Token Service (STS) gives temporary credentials for the role. The call uses the region and the endpoint of this node. The SDK renews the credentials before they expire.
+
+  #### Environment variables
+
+  The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. At deploy, Node-RED replaces the value with the environment variable `NAME`.
+
+  - If the variable is not set, the node shows `INVALID_CONFIG`.
+  - Text before or after `${NAME}` is not replaced.
+  - At deploy, a variable that is set but empty is the same as an empty field.
+  - The button Test connection rejects an empty variable.
+
+  Do not put a secret in a flow. Use Access keys for a secret.
+
+  #### Test connection
+
+  The button sends the values of the dialog to the Node-RED server. You do not need to save the values. The server calls the STS action `GetCallerIdentity`. The dialog shows the account and the ARN, or an error code.
+
+  - The test stops after 10 seconds.
+  - An unchanged secret key or session token comes from the stored credentials of this node.
+  - The values go from the browser to the server in the same way as at deploy. They are encrypted only if you serve Node-RED over HTTPS.
+  - In production, set `adminAuth`.
+  - The test sends the access key ID, the session token, and a signature to the endpoint in the dialog. It does not send the secret key.
+  - The test uses the endpoint for STS too. If the endpoint is only for one AWS service, the test fails.
+
   #### Errors
 
-  If the region, endpoint, credential mode, or access keys are not valid, the configuration node does not stop the flow. Each node that uses it shows the status `INVALID_CONFIG` in a red ring. Each message to those nodes fails with the error code `INVALID_CONFIG`. A Catch node receives the code in `msg.error.code`.
+  If a field is not valid, the configuration node does not stop the flow. Each node that uses it shows the status `INVALID_CONFIG` in a red ring. Each message to those nodes fails with the error code `INVALID_CONFIG`. A Catch node receives the code in `msg.error.code`.
 
   ### References
 
   - [Setting credentials in Node.js](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) - the credential provider chain
+  - [Retry behavior](https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html) - the retry modes
 </script>

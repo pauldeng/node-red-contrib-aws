@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { registerService, AwsNodeError, parseNumber } = require("@pauldeng/node-red-contrib-aws");
-const { resolveSettings } = require("../../packages/core/lib/validate");
+const { resolveSettings, substituteEnv } = require("../../packages/core/lib/validate");
 
 const opts = { name: "timeout", min: 1, max: 900, def: 30 };
 const invalidConfig = (fn) => assert.throws(fn, { code: "INVALID_CONFIG", name: "AwsNodeError" });
@@ -30,13 +30,16 @@ test("parseNumber: default, accepted, rejected", () => {
   assert.equal(parseNumber(undefined, { name: "n", min: 1, max: 2 }), undefined);
 });
 
+const retry = { maxAttempts: 3, retryMode: "standard" }; // the defaults
+
 test("resolveSettings: valid configs", () => {
-  assert.deepEqual(resolveSettings({ region: " eu-west-1 " }), { region: "eu-west-1" });
-  assert.deepEqual(resolveSettings({ region: "r", credMode: "chain", endpoint: "  " }), { region: "r" });
+  assert.deepEqual(resolveSettings({ region: " eu-west-1 " }), { region: "eu-west-1", ...retry });
+  assert.deepEqual(resolveSettings({ region: "r", credMode: "chain", endpoint: "  " }), { region: "r", ...retry });
   assert.equal(resolveSettings({ region: "r", endpoint: "http://localhost:4566" }).endpoint, "http://localhost:4566/");
   assert.equal(resolveSettings({ region: "r", endpoint: "https://x.example" }).endpoint, "https://x.example/");
   assert.deepEqual(resolveSettings({ region: "r", credMode: "keys" }, { accessKeyId: " a ", secretAccessKey: " s " }), {
     region: "r",
+    ...retry,
     credentials: { accessKeyId: "a", secretAccessKey: "s" },
   });
   const withToken = resolveSettings(
@@ -49,6 +52,99 @@ test("resolveSettings: valid configs", () => {
     { accessKeyId: "a", secretAccessKey: "s", sessionToken: " " },
   );
   assert.ok(!("sessionToken" in blankToken.credentials));
+});
+
+test("resolveSettings: retry, profile and role settings", () => {
+  const arn = "arn:aws:iam::123456789012:role/path/name";
+  const ok = [
+    [
+      { maxAttempts: "10", retryMode: "adaptive" },
+      { maxAttempts: 10, retryMode: "adaptive" },
+    ],
+    [{ maxAttempts: 1 }, { maxAttempts: 1 }],
+    [{ maxAttempts: "", retryMode: "" }, retry],
+    [
+      { credMode: "profile", profile: " dev " },
+      { ...retry, profile: "dev" },
+    ],
+    [{ profile: "ignored unless mode is profile" }, retry],
+    [{ roleArn: arn }, { ...retry, role: { RoleArn: arn } }],
+    [
+      { roleArn: ` ${arn} `, externalId: "ext-1", sessionName: "my.session", credMode: "profile", profile: "p" },
+      { ...retry, profile: "p", role: { RoleArn: arn, ExternalId: "ext-1", RoleSessionName: "my.session" } },
+    ],
+    [{ roleArn: "  ", externalId: "", sessionName: null }, retry],
+  ];
+  for (const [props, expected] of ok)
+    assert.deepEqual(resolveSettings({ region: "r", ...props }), {
+      region: "r",
+      ...retry,
+      ...expected,
+    });
+  const bad = [
+    { maxAttempts: 0 },
+    { maxAttempts: "11" },
+    { maxAttempts: "2.5" },
+    { maxAttempts: "x" },
+    { retryMode: "fast" },
+    { retryMode: 5 },
+    { credMode: "profile" },
+    { credMode: "profile", profile: "  " },
+    { roleArn: "role" },
+    { roleArn: "arn:aws:iam::123:role/x" },
+    { roleArn: 5 },
+    { roleArn: "arn:aws:iam::123456789012:user/x" },
+    { externalId: "x" },
+    { externalId: "a b" },
+    { sessionName: "x" },
+    { sessionName: "a/b" },
+    { sessionName: "x".repeat(65) },
+  ];
+  for (const props of bad) invalidConfig(() => resolveSettings({ region: "r", ...props }));
+});
+
+test("resolveSettings: a ${NAME} that Node-RED did not replace is an unset variable, named by field", () => {
+  const fields = ["region", "endpoint", "profile", "roleArn", "externalId", "sessionName"];
+  for (const field of fields) {
+    for (const value of ["${MY_SECRET_NAME}", " ${MY_SECRET_NAME} "]) {
+      assert.throws(
+        () => resolveSettings({ region: "r", credMode: "profile", profile: "p", [field]: value }),
+        (err) => {
+          assert.equal(err.code, "INVALID_CONFIG");
+          assert.ok(!err.message.includes("MY_SECRET_NAME"), err.message);
+          assert.match(err.message, /environment variable that is not set/);
+          return true;
+        },
+        field,
+      );
+    }
+  }
+  assert.equal(resolveSettings({ region: "a${X}b" }).region, "a${X}b"); // only a whole value is a reference
+});
+
+test("substituteEnv: the test request resolves a whole-value ${NAME}; empty and unset fail by field", () => {
+  const lookup = (ref) => ({ "${A}": "eu-west-1", "${E}": "", "${P}": " ${A} " })[ref];
+  const out = substituteEnv({ region: "${A}", endpoint: "x", other: "${A}" }, lookup);
+  assert.deepEqual(out, { region: "eu-west-1", endpoint: "x", other: "${A}" });
+  for (const field of ["region", "roleArn"]) {
+    for (const ref of ["${E}", "${UNSET}"]) {
+      assert.throws(
+        () => substituteEnv({ [field]: ref }, lookup),
+        /AWS config: .* environment variable that is empty or not set/,
+      );
+    }
+  }
+  assert.equal(substituteEnv({ region: " ${A}" }, lookup).region, " ${A}"); // padded: not a reference
+});
+
+test("a stale ${UNSET} profile is ignored unless the mode is profile (substituteEnv and resolveSettings)", () => {
+  const lookup = () => "";
+  for (const credMode of [undefined, "chain", "keys"]) {
+    const config = { region: "r", credMode, profile: "${UNSET}" };
+    assert.equal(substituteEnv(config, lookup).profile, "${UNSET}");
+    resolveSettings(config, { accessKeyId: "a", secretAccessKey: "b" });
+  }
+  assert.throws(() => substituteEnv({ credMode: "profile", profile: "${UNSET}" }, lookup), /empty or not set/);
 });
 
 test("resolveSettings: invalid configs, static messages", () => {

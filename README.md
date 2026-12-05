@@ -36,10 +36,19 @@ If an operation fails, the Error Debug node shows `msg.error.code`.
 
 ## Credentials
 
-The `aws3-config` node has two credential modes:
+The `aws3-config` node has three credential modes:
 
 - **Default provider chain:** The node reads the credentials in the same way as the AWS SDK. The sources are environment variables, the SSO token cache, and a web identity token. They also include `~/.aws/credentials`, `~/.aws/config`, and an ECS or EC2 role. Set `AWS_PROFILE` to select a profile. This mode is the default.
+- **Named profile:** You enter the name of a profile. The node reads this profile from `~/.aws/credentials` and `~/.aws/config`.
 - **Access keys:** You enter an access key ID, a secret key, and an optional session token. Node-RED stores them as credentials.
+
+In each mode, you can enter a Role ARN. The node then uses the credentials of the mode to assume this role. The External ID and the Session name are optional.
+
+The node also has the settings Max attempts (1 to 10, default 3) and Retry mode (`standard` or `adaptive`). Every AWS client of the node uses them.
+
+The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. Node-RED replaces it with the environment variable `NAME` when you deploy. If the variable is not set, the nodes show `INVALID_CONFIG`.
+
+The button Test connection in the dialog checks the values that are in the dialog, also if you did not save them. It calls `GetCallerIdentity` and shows the account and the ARN, or an error code.
 
 Do not put a secret in a flow. Node-RED does not export the access keys with the flow. After you import a flow, enter the keys again.
 

@@ -26,10 +26,52 @@ function isPlainObject(v) {
 
 const nonEmpty = (v) => typeof v === "string" && v.trim() !== "";
 
-// aws3-config properties (config) + Node-RED credentials -> { region, endpoint?, credentials? }.
-// No credentials key means the default provider chain. Messages are static: never the endpoint or a credential.
+// A whole-value ${NAME}. Node-RED replaces it at deploy and leaves it as it is when the variable is not set.
+// A value with spaces around it is not replaced, so no code trims before it matches.
+const ENV_REF = /^\$\{[^}\s]+\}$/;
+// Fields that accept ${NAME}, with the label of the static messages.
+const ENV_FIELDS = {
+  region: "region",
+  endpoint: "endpoint",
+  profile: "profile",
+  roleArn: "role ARN",
+  externalId: "external ID",
+  sessionName: "session name",
+};
+// The formats that AWS documents for the AssumeRole parameters.
+const ROLE_ARN = /^arn:aws[a-z-]*:iam::\d{12}:role\/\S+$/;
+const EXTERNAL_ID = /^[\w+=,.@:/-]{2,1224}$/;
+const SESSION_NAME = /^[\w+=,.@-]{2,64}$/;
+const invalidConfig = (message) => new AwsNodeError("INVALID_CONFIG", `AWS config: ${message}`);
+
+// The test request: replaces each whole-value ${NAME} with lookup(value) like Node-RED does at deploy.
+// An empty result is the same as an unset variable. The messages never contain the value or the name.
+function substituteEnv(config, lookup) {
+  const out = { ...config };
+  for (const [name, label] of Object.entries(ENV_FIELDS)) {
+    if (typeof config[name] !== "string" || !ENV_REF.test(config[name])) continue;
+    if (name === "profile" && config.credMode !== "profile") continue; // a hidden field of another mode
+    out[name] = lookup(config[name]);
+    if (typeof out[name] !== "string" || out[name].trim() === "") {
+      throw invalidConfig(`${label} refers to an environment variable that is empty or not set`);
+    }
+  }
+  return out;
+}
+
+// aws3-config properties (config) + Node-RED credentials -> plain settings: { region, endpoint?, maxAttempts,
+// retryMode, credentials? (keys), profile?, role? (AssumeRole parameters) }. Messages are static: never the endpoint,
+// a profile, or a credential. clientConfig (lib/client-config.js) turns the settings into an SDK client config.
 function resolveSettings(config, creds) {
-  const invalid = (message) => new AwsNodeError("INVALID_CONFIG", `AWS config: ${message}`);
+  const invalid = invalidConfig;
+  const mode =
+    config.credMode === undefined || config.credMode === null || config.credMode === "" ? "chain" : config.credMode;
+  for (const [name, label] of Object.entries(ENV_FIELDS)) {
+    if (name === "profile" && mode !== "profile") continue; // a hidden field of another mode
+    if (typeof config[name] === "string" && ENV_REF.test(config[name].trim())) {
+      throw invalid(`${label} refers to an environment variable that is not set`);
+    }
+  }
   if (!nonEmpty(config.region)) throw invalid("region is required");
   const settings = { region: config.region.trim() };
 
@@ -49,18 +91,46 @@ function resolveSettings(config, creds) {
     settings.endpoint = url.href;
   }
 
-  const mode =
-    config.credMode === undefined || config.credMode === null || config.credMode === "" ? "chain" : config.credMode;
-  if (mode === "keys") {
+  settings.maxAttempts = parseNumber(config.maxAttempts, {
+    name: "maxAttempts",
+    min: 1,
+    max: 10,
+    integer: true,
+    def: 3,
+  });
+  settings.retryMode =
+    config.retryMode === undefined || config.retryMode === null || config.retryMode === ""
+      ? "standard"
+      : config.retryMode;
+  if (settings.retryMode !== "standard" && settings.retryMode !== "adaptive") {
+    throw invalid("retryMode must be standard or adaptive");
+  }
+
+  if (mode === "profile") {
+    if (!nonEmpty(config.profile)) throw invalid("profile is required");
+    settings.profile = config.profile.trim();
+  } else if (mode === "keys") {
     if (!nonEmpty(creds?.accessKeyId) || !nonEmpty(creds?.secretAccessKey)) {
       throw invalid("access key ID and secret access key are required");
     }
     settings.credentials = { accessKeyId: creds.accessKeyId.trim(), secretAccessKey: creds.secretAccessKey.trim() };
     if (nonEmpty(creds.sessionToken)) settings.credentials.sessionToken = creds.sessionToken.trim();
   } else if (mode !== "chain") {
-    throw invalid("credMode must be chain or keys");
+    throw invalid("credMode must be chain, profile, or keys");
   }
+
+  // The role is optional for every mode. The external ID and the session name are checked even without a role.
+  const optional = (v, label, pattern) => {
+    if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return undefined;
+    if (typeof v !== "string" || !pattern.test(v.trim())) throw invalid(`${label} is not valid`);
+    return v.trim();
+  };
+  const RoleArn = optional(config.roleArn, "role ARN", ROLE_ARN);
+  const ExternalId = optional(config.externalId, "external ID", EXTERNAL_ID);
+  const RoleSessionName = optional(config.sessionName, "session name", SESSION_NAME);
+  if (RoleArn)
+    settings.role = { RoleArn, ...(ExternalId && { ExternalId }), ...(RoleSessionName && { RoleSessionName }) };
   return settings;
 }
 
-module.exports = { parseNumber, resolveSettings, isPlainObject };
+module.exports = { parseNumber, resolveSettings, substituteEnv, isPlainObject, ENV_REF };
