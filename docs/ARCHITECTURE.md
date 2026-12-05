@@ -216,7 +216,7 @@ The close does not wait for a blocked call, because of the race in step 7. The q
 
 Up to `maxConcurrent` messages run at the same time. The queue starts the other messages in the order that they arrived, but the order of the output messages can differ from the order of the input messages.
 
-The node calls `node.status()` only when the error code changes. A new error code gives a red ring with the code. The first success after an error clears the status. A start error shows its code at once, and the status remains until you deploy the node again.
+The node calls `node.status()` only when the error code changes. A new error code gives a red ring with the code. The first success after an error clears the status. A start error shows its code at once, and the status remains until you deploy the node again. A node that starts without an error clears the status of its earlier start, because Node-RED keeps the last status of a restarted node.
 
 ## Error codes
 
@@ -266,15 +266,7 @@ The node wraps the client with `DynamoDBDocumentClient.from(raw, { marshallOptio
 
 ## Tests
 
-| Tier    | Location              | Command                | Checks                                                      |
-| ------- | --------------------- | ---------------------- | ----------------------------------------------------------- |
-| check   | `scripts/check-*.mjs` | `npm run check`        | Package metadata, editor contract, async style.             |
-| unit    | `test/unit`           | `npm run test:unit`    | Pure logic.                                                 |
-| runtime | `test/runtime`        | `npm run test:runtime` | Node behavior in a real Node-RED against AWS or LocalStack. |
-| e2e     | `test/e2e`            | `npm run test:e2e`     | Editor behavior in Chromium.                                |
-| release | `test/release`        | `npm run test:release` | The `npm pack` tarballs in a clean Node-RED install.        |
-
-The runtime tests use a real Node-RED process. The tests do not mock code of this project. `npm test` runs the checks, the unit tests, and the runtime tests. For the commands and the setup, read [Testing](TESTING.md).
+The tiers, the commands, and the setup are in [Testing](TESTING.md). The runtime and e2e tests use a real Node-RED process. The unit tests use a fake `RED` only for what a real Node-RED cannot produce on demand.
 
 ### Test targets
 

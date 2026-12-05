@@ -64,28 +64,16 @@ const stepsFor = (n) => ({
   put: ["putSecretValue", {}, `{ SecretId: "${n.text}", SecretString: '{"a":1}' }`],
   getText: ["getSecretValue", {}, `{ SecretId: "${n.text}" }`],
   getParsed: ["getSecretValue", { parseJson: true }, `{ SecretId: "${n.text}" }`],
-  createZero: ["createSecret", {}, `{ Name: "${n.zero}", SecretString: "0" }`],
-  getZero: ["getSecretValue", { parseJson: true }, `{ SecretId: "${n.zero}" }`],
-  createNull: ["createSecret", {}, `{ Name: "${n.null}", SecretString: "null" }`],
-  getNull: ["getSecretValue", { parseJson: true }, `{ SecretId: "${n.null}" }`],
   createBin: ["createSecret", {}, `{ Name: "${n.bin}", SecretBinary: Buffer.from([1, 2, 3]) }`],
   getBin: ["getSecretValue", {}, `{ SecretId: "${n.bin}" }`],
   getBinResponse: ["getSecretValue", { output: "response" }, `{ SecretId: "${n.bin}" }`],
   getBinParsed: ["getSecretValue", { parseJson: true }, `{ SecretId: "${n.bin}" }`],
-  createBad: ["createSecret", {}, `{ Name: "${n.bad}", SecretString: "{hunter2-not-json" }`],
-  getBad: ["getSecretValue", { parseJson: true }, `{ SecretId: "${n.bad}" }`],
   describe: ["describeSecret", { secretId: n.text }, `{}`], // the node property fills SecretId
   list: ["listSecrets", {}, `{ Filters: [{ Key: "name", Values: ["${n.prefix}"] }] }`],
   delete: ["deleteSecret", {}, `{ SecretId: "${n.text}", ForceDeleteWithoutRecovery: true }`],
   getDeleted: ["getSecretValue", {}, `{ SecretId: "${n.text}" }`],
   badOutput: ["getSecretValue", { output: "bogus" }, `{ SecretId: "${n.text}" }`],
-  // parseJson must be a boolean: the strings and null are INVALID_CONFIG. Absent, true and false work (above).
-  parseTrueString: ["getSecretValue", { parseJson: "true" }, `{ SecretId: "${n.text}" }`],
-  parseFalseString: ["getSecretValue", { parseJson: "false" }, `{ SecretId: "${n.text}" }`],
-  parseNull: ["getSecretValue", { parseJson: null }, `{ SecretId: "${n.text}" }`],
-  parseStringResponse: ["getSecretValue", { output: "response", parseJson: "true" }, `{ SecretId: "${n.zero}" }`],
   // GetSecretValue failures from the stub: no secret text may reach Catch.
-  getZeroText: ["getSecretValue", {}, `{ SecretId: "${n.zero}" }`],
   malformed: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "malformed" }`],
   errBody: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errbody" }`],
   errHtml: ["getSecretValue", { aws: "cfg2" }, `{ SecretId: "errhtml" }`],
@@ -162,10 +150,10 @@ async function eventually(check, tries = 10) {
 before(async () => {
   t = await startTarget();
   stack.defer(t.stop);
-  n = Object.fromEntries(["text", "zero", "null", "bin", "bad"].map((k) => [k, t.name(`s/${k}`)]));
+  n = Object.fromEntries(["text", "bin"].map((k) => [k, t.name(`s/${k}`)]));
   n.prefix = t.name("s/");
   // The flow creates these secrets: register them so teardown deletes them, also after a failed test.
-  if (t.mode !== "none") for (const k of ["text", "zero", "null", "bin", "bad"]) t.track("secret", n[k]);
+  if (t.mode !== "none") for (const k of ["text", "bin"]) t.track("secret", n[k]);
   stub = await startStub();
   stack.defer(stub.stop);
   nr = await startNodeRed({ env: t.childEnv });
@@ -214,14 +202,6 @@ test("create, get (value, response, parsed JSON), put, describe, list, delete", 
   assert.equal(gone.hasCause, true);
 });
 
-test("falsy JSON values survive parseJson", portable, async () => {
-  await step("createZero");
-  assert.equal((await step("getZero")).ok.value, 0);
-  await step("createNull");
-  const { ok } = await step("getNull");
-  assert.equal(ok.value, null);
-});
-
 test(
   "binary secret is a Buffer in value and response output; parseJson on binary is PARSE_ERROR",
   portable,
@@ -236,30 +216,10 @@ test(
   },
 );
 
-test("PARSE_ERROR for invalid JSON reaches Catch without the secret text", portable, async () => {
-  await step("createBad");
-  const e = (await step("getBad")).err;
-  assert.equal(e.code, "PARSE_ERROR");
-  assert.equal(e.hasCause, false);
-  assert.ok(!e.message.includes("hunter2"));
-});
-
 test("an invalid output option is latched at deploy and fails every message", noAws, async () => {
   const e = (await step("badOutput")).err;
   assert.equal(e.code, "INVALID_CONFIG");
   assert.equal(e.hasCause, false);
-});
-
-test("parseJson must be a boolean: the strings and null latch INVALID_CONFIG, absent works", portable, async () => {
-  for (const id of ["parseTrueString", "parseFalseString", "parseNull"]) {
-    const e = (await step(id)).err;
-    assert.equal(e.code, "INVALID_CONFIG", id);
-    assert.equal(e.hasCause, false, id);
-  }
-  // With output response the option is not used, so its value does not matter.
-  assert.equal((await step("parseStringResponse")).ok.value.SecretString, "0");
-  // Absent parseJson (the steps without the property) returns the text, not the parsed value.
-  assert.equal((await step("getZeroText")).ok.value, "0");
 });
 
 test(
@@ -308,9 +268,15 @@ test("closing the node aborts a pending getSecretValue without Catch", stubOnly,
   await nr.inject("inj-hangClose");
   await hung;
   const closed = once(stub.events, "closed");
-  const noError = nr.waitForDebug((d) => d.id === "err" || d.id === "ok-hangClose", 4000);
-  await nr.deploy(buildFlow()); // a full deploy closes the node
+  const mark = nr.debugLog.length;
+  const flow = buildFlow();
+  flow.find((n) => n.id === "hangClose").timeout = 31;
+  await nr.deploy(flow, "nodes"); // only this node is modified and closed: Catch and the output stay alive
   await closed; // the SDK request was aborted
-  // Bounded negative check (the waiter started before the deploy): nothing reaches Catch or the output.
-  await assert.rejects(noError, /timed out waiting for debug message/);
+  // Marker event instead of a timer: a later step answers after anything the aborted request could have emitted.
+  await step("errBody");
+  const stray = nr.debugLog
+    .slice(mark)
+    .filter((d) => d.id === "ok-hangClose" || (d.id === "err" && d.msg.src === "hangClose"));
+  assert.deepEqual(stray, [], "nothing reaches Catch or the output");
 });

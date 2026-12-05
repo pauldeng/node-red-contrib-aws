@@ -3,7 +3,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { registerService, AwsNodeError, normalize } = require("@pauldeng/node-red-contrib-aws");
+const { setup } = require("../helpers/fake-red");
+const { AwsNodeError, normalize } = require("@pauldeng/node-red-contrib-aws");
 const { toAwsNodeError } = require("../../packages/core/lib/errors");
 const { isPlainObject } = require("../../packages/core/lib/validate");
 
@@ -118,27 +119,6 @@ test("isPlainObject: same realm, other realm, null prototype, rejects the rest",
   assert.ok(!isPlainObject(vm.runInNewContext("new (class A {})")));
 });
 
-// Fake RED: records handlers and status calls of every constructed node.
-function setup(spec, configs) {
-  let Ctor;
-  const RED = {
-    util: require("@node-red/util").util,
-    nodes: {
-      createNode(node) {
-        node.handlers = {};
-        node.statuses = [];
-        node.debug = () => {};
-        node.warn = () => {};
-        node.on = (ev, fn) => (node.handlers[ev] = fn);
-        node.status = (s) => node.statuses.push(s);
-      },
-      getNode: (id) => configs[id],
-      registerType: (_t, ctor) => (Ctor = ctor),
-    },
-  };
-  registerService(RED, spec);
-  return (config) => new Ctor(config);
-}
 class Cmd {
   constructor(input) {
     this.input = input;
@@ -173,8 +153,8 @@ test("payload matrix", async () => {
     assert.equal(sent[0].payload.echoed.TableName, "T");
   }
   class Foo {}
-  const bad = [0, false, "", "s", [], Buffer.alloc(1), new Date(), new Map(), new Set(), new Foo()];
-  for (const payload of bad) {
+  for (const payload of ["s", 0, "", new Foo()]) {
+    // the rule itself is the isPlainObject test
     const msg = { payload, topic: "t" };
     const { sent, err } = await send(node, msg);
     assert.equal(sent.length, 0);
@@ -251,7 +231,7 @@ test("inProp and outProp: the input and the result use a msg property path", asy
   assert.equal(sent.length, 0);
 });
 
-test("errors: always an AwsNodeError, code order", async () => {
+test("toAwsNodeError: code order for what the SDK and the runtime throw", () => {
   const aws = Object.assign(new Error("not found"), {
     name: "ResourceNotFoundException",
     $metadata: { httpStatusCode: 400 },
@@ -281,34 +261,31 @@ test("errors: always an AwsNodeError, code order", async () => {
     [{ code: "FAKE", message: "m" }, "AWS_ERROR"],
   ];
   for (const [thrown, code, cause] of cases) {
-    behaviour = async () => {
-      throw thrown;
-    };
-    const msg = { payload: { a: 1 } };
-    const { sent, err } = await send(make({ aws: "c", operation: "op" }), msg);
-    assert.equal(sent.length, 0);
+    const err = toAwsNodeError(thrown);
     assert.ok(err instanceof AwsNodeError, String(thrown));
     assert.equal(err.code, code, String(thrown));
     if (thrown === own) assert.equal(err, own, "AwsNodeError passes unchanged");
     else assert.equal(err.cause, thrown);
-    assert.deepEqual(msg, { payload: { a: 1 } }, "msg unchanged on error");
     assert.equal(typeof err.message, "string");
     if (cause === undefined && !(thrown instanceof Error)) assert.equal(err.message, "Operation failed");
   }
 });
 
-test("status: only on a code change, cleared by the first success", async () => {
+test("status: only on a code change, cleared by the first success; a latched error is announced once", async () => {
   const node = make({ aws: "c", operation: "op" });
   const run = async (fn) => {
     behaviour = fn;
-    return send(node, { payload: {} });
+    const msg = { payload: {} };
+    const res = await send(node, msg);
+    if (res.err) assert.deepEqual(msg, { payload: {} }, "msg unchanged on an operation error");
+    return res;
   };
   const fail = (code) => async () => {
     throw new AwsNodeError(code, "m");
   };
   const ok = async () => ({});
   await run(ok);
-  assert.deepEqual(node.statuses, [], "success with no prior error: no status call");
+  assert.deepEqual(node.statuses, [{}], "startup clears the status; an initial success adds nothing");
   await run(fail("A"));
   await run(fail("A"));
   await run(fail("B"));
@@ -317,6 +294,7 @@ test("status: only on a code change, cleared by the first success", async () => 
   await run(ok);
   await run(fail("B"));
   assert.deepEqual(node.statuses, [
+    {},
     { fill: "red", shape: "ring", text: "A" },
     { fill: "red", shape: "ring", text: "B" },
     {},
@@ -324,11 +302,9 @@ test("status: only on a code change, cleared by the first success", async () => 
   ]);
   await send(node, { payload: 0 }); // INVALID_INPUT is an error code too
   assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "INVALID_INPUT" });
-});
-
-test("status: a latched startup error is not re-announced per message", async () => {
-  const node = make({ aws: "ghost", operation: "op" });
-  assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "NO_CONFIG" }]);
-  for (let i = 0; i < 2; i++) assert.equal((await send(node, { payload: {} })).err.code, "NO_CONFIG");
-  assert.equal(node.statuses.length, 1);
+  // A latched startup error is announced once, not per message.
+  const latched = make({ aws: "ghost", operation: "op" });
+  assert.deepEqual(latched.statuses, [{ fill: "red", shape: "ring", text: "NO_CONFIG" }]);
+  for (let i = 0; i < 2; i++) assert.equal((await send(latched, { payload: {} })).err.code, "NO_CONFIG");
+  assert.equal(latched.statuses.length, 1);
 });

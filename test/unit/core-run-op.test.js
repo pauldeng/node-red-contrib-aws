@@ -1,30 +1,10 @@
 "use strict";
-// T3f: { run } operations through a fake RED. Same deadline, close and error rules as { command }.
+// `{ run }` operations through a fake RED: arguments and result. Deadline, close and error rules are the same code
+// as for `{ command }` (run.js) and are tested in core-lifecycle.test.js and core-io.test.js.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
-const { registerService, AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
-
-function setup(spec, configs) {
-  let Ctor;
-  const RED = {
-    util: require("@node-red/util").util,
-    nodes: {
-      createNode(node) {
-        node.handlers = {};
-        node.statuses = [];
-        node.debug = () => {};
-        node.warn = () => {};
-        node.on = (ev, fn) => (node.handlers[ev] = fn);
-        node.status = (s) => node.statuses.push(s);
-      },
-      getNode: (id) => configs[id],
-      registerType: (_t, ctor) => (Ctor = ctor),
-    },
-  };
-  registerService(RED, spec);
-  return (config) => new Ctor(config);
-}
+const { setup } = require("../helpers/fake-red");
+const { AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
 
 const client = { name: "fake client" };
 const cfgNode = { client: () => client };
@@ -78,10 +58,10 @@ test("run result is msg.payload as-is: no normalize, no $metadata strip; args ar
   assert.deepEqual(payload, { Key: 1 }, "caller payload not mutated");
   assert.ok(args.signal instanceof AbortSignal);
   assert.equal(args.signal.aborted, false);
-  assert.deepEqual(node.statuses, []);
+  assert.deepEqual(node.statuses, [{}]);
 });
 
-test("a falsy run result is still the payload", async () => {
+test("a falsy run result is still the payload; a synchronous throw is handled like a rejection", async () => {
   for (const value of [0, "", false, null, undefined]) {
     behaviour = async () => value;
     const { run, sent, calls } = start(make({ aws: "c", operation: "op" }));
@@ -89,125 +69,10 @@ test("a falsy run result is still the payload", async () => {
     assert.deepEqual(calls, [[]]);
     assert.equal(sent[0].payload, value);
   }
-});
-
-test("errors: AwsNodeError keeps its code and identity; others are wrapped; status only on a code change", async () => {
-  const node = make({ aws: "c", operation: "op" });
-  const own = new AwsNodeError("PAGE_LIMIT", "static");
-  const aws = Object.assign(new Error("nf"), { name: "ResourceNotFoundException", $metadata: {} });
-  for (const [thrown, code] of [
-    [own, "PAGE_LIMIT"],
-    [own, "PAGE_LIMIT"],
-    [new Error("plain"), "AWS_ERROR"],
-    [aws, "ResourceNotFoundException"],
-  ]) {
-    behaviour = async () => {
-      throw thrown;
-    };
-    const msg = { payload: { a: 1 } };
-    const { run, sent, calls } = start(node, msg);
-    await run;
-    assert.equal(sent.length, 0);
-    assert.equal(calls.length, 1);
-    const err = calls[0][0];
-    assert.ok(err instanceof AwsNodeError);
-    assert.equal(err.code, code);
-    if (thrown === own) assert.equal(err, own);
-    else assert.equal(err.cause, thrown);
-    assert.deepEqual(msg, { payload: { a: 1 } }, "msg unchanged on error");
-  }
-  assert.deepEqual(node.statuses, [
-    { fill: "red", shape: "ring", text: "PAGE_LIMIT" },
-    { fill: "red", shape: "ring", text: "AWS_ERROR" },
-    { fill: "red", shape: "ring", text: "ResourceNotFoundException" },
-  ]);
-});
-
-test("a synchronous throw in run is handled like a rejection", async () => {
   behaviour = () => {
     throw new AwsNodeError("PARSE_ERROR", "static");
   };
   const { run, calls } = start(make({ aws: "c", operation: "op" }));
   await run;
   assert.equal(calls[0][0].code, "PARSE_ERROR");
-});
-
-test("timeout: a run that ignores the signal still gets TIMEOUT; signal aborted with reason", async () => {
-  behaviour = () => new Promise(() => {}); // allow-promise: fake run that never settles
-  const node = make({ aws: "c", operation: "op", timeout: "1" });
-  const { run, sent, calls } = start(node);
-  await run;
-  assert.equal(sent.length, 0);
-  assert.ok(calls[0][0] instanceof AwsNodeError);
-  assert.equal(calls[0][0].code, "TIMEOUT");
-  assert.equal(received.at(-1).signal.reason, "timeout");
-  assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "TIMEOUT" }]);
-});
-
-test("an AbortError thrown before the deadline keeps its own rules (not TIMEOUT)", async () => {
-  const thrown = Object.assign(new Error("aborted"), { name: "AbortError" });
-  behaviour = async () => {
-    throw thrown;
-  };
-  const { run, calls } = start(make({ aws: "c", operation: "op" }));
-  await run;
-  assert.ok(calls[0][0] instanceof AwsNodeError);
-  assert.notEqual(calls[0][0].code, "TIMEOUT");
-  assert.equal(calls[0][0].cause, thrown);
-});
-
-test("timeout: a run that throws on abort gives one TIMEOUT and no unhandledRejection", async () => {
-  const unhandled = [];
-  const onUnhandled = (e) => unhandled.push(e);
-  process.on("unhandledRejection", onUnhandled);
-  try {
-    behaviour = async ({ signal }) => {
-      await once(signal, "abort");
-      throw Object.assign(new Error("aborted"), { name: "AbortError" });
-    };
-    const { run, calls } = start(make({ aws: "c", operation: "op", timeout: "1" }));
-    await run;
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][0].code, "TIMEOUT");
-    try {
-      await once(process, "unhandledRejection", { signal: AbortSignal.timeout(50) }); // bounded negative window
-    } catch {
-      // the window elapsing is the expected path
-    }
-    assert.deepEqual(unhandled, []);
-  } finally {
-    process.off("unhandledRejection", onUnhandled);
-  }
-});
-
-test("close while a run is in flight: quiet done(), signal aborted with reason close, late result ignored", async () => {
-  const unhandled = [];
-  const onUnhandled = (e) => unhandled.push(e);
-  process.on("unhandledRejection", onUnhandled);
-  try {
-    const gate = Promise.withResolvers();
-    behaviour = async () => {
-      await gate.promise; // ignores the signal
-      throw new Error("late failure after close");
-    };
-    const node = make({ aws: "c", operation: "op" });
-    const r = start(node);
-    const closed = Promise.withResolvers();
-    node.handlers.close(false, closed.resolve);
-    await closed.promise;
-    await r.run;
-    assert.deepEqual(r.calls, [[]], "done() with no error, once");
-    assert.equal(r.sent.length, 0);
-    assert.deepEqual(node.statuses, []);
-    assert.equal(received.at(-1).signal.reason, "close");
-    gate.resolve();
-    try {
-      await once(process, "unhandledRejection", { signal: AbortSignal.timeout(50) }); // bounded negative window
-    } catch {
-      // the window elapsing is the expected path
-    }
-    assert.deepEqual(unhandled, []);
-  } finally {
-    process.off("unhandledRejection", onUnhandled);
-  }
 });

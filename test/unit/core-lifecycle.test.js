@@ -3,34 +3,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { once, EventEmitter } = require("node:events");
-const { registerService, AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
+const { setImmediate } = require("node:timers/promises");
+const { setup } = require("../helpers/fake-red");
+const { AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
 const configModule = require("../../packages/core/nodes/aws3-config");
 
 // The parts of RED that the aws3-config module uses when it loads: the admin route and the debug log.
 const adminStub = { httpAdmin: { post() {} }, auth: { needsPermission: () => () => {} } };
 
-function setup(spec, configs) {
-  let Ctor;
-  const RED = {
-    util: require("@node-red/util").util,
-    nodes: {
-      createNode(node) {
-        node.handlers = {};
-        node.statuses = [];
-        node.logs = [];
-        node.warnings = [];
-        node.debug = (m) => node.logs.push(m);
-        node.warn = (m) => node.warnings.push(m);
-        node.on = (ev, fn) => (node.handlers[ev] = fn);
-        node.status = (s) => node.statuses.push(s);
-      },
-      getNode: (id) => configs[id],
-      registerType: (_t, ctor) => (Ctor = ctor),
-    },
-  };
-  registerService(RED, spec);
-  return (config) => new Ctor(config);
-}
 class Cmd {
   constructor(input) {
     this.input = input;
@@ -81,7 +61,7 @@ test("timeout: TIMEOUT even when the call ignores the signal; no timer left; sig
     assert.equal(calls[0][0].message, "Operation timed out");
     assert.equal(signals.at(-1).aborted, true);
     assert.equal(signals.at(-1).reason, "timeout");
-    assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "TIMEOUT" }]);
+    assert.deepEqual(node.statuses, [{}, { fill: "red", shape: "ring", text: "TIMEOUT" }]);
     assert.equal(timers.size, 0, "deadline timer cleared");
     // A fast success leaves no timer either.
     impl = async () => ({});
@@ -142,14 +122,10 @@ test("close first: in-flight settles with done() only; no send, no status, no Ca
       assert.deepEqual(r.calls, [[]], "done() with no error, once");
       assert.equal(r.sent.length, 0);
     }
-    assert.deepEqual(node.statuses, []);
+    assert.deepEqual(node.statuses, [{}]);
     assert.equal(signals.at(-1).reason, "close");
     release(); // the losing work now rejects; it must not surface
-    try {
-      await once(process, "unhandledRejection", { signal: AbortSignal.timeout(50) }); // bounded negative window
-    } catch {
-      // the window elapsing is the expected path
-    }
+    await setImmediate(); // Node reports an unhandled rejection before the next macrotask: this is the marker
     assert.deepEqual(unhandled, []);
     // Node-RED removes input listeners only after the async close ends: a late input must start no work.
     const before = signals.length;
@@ -159,7 +135,7 @@ test("close first: in-flight settles with done() only; no send, no status, no Ca
     assert.deepEqual(late.calls, [[]], "input after close settles with done() only");
     assert.equal(signals.length, before, "no client call after close");
     assert.equal(late.sent.length, 0);
-    assert.equal(node.statuses.length, 0);
+    assert.deepEqual(node.statuses, [{}]);
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
@@ -179,7 +155,7 @@ test("close first beats a success and an AwsNodeError that settle in the close w
     await r.run;
     assert.deepEqual(r.calls, [[]]);
     assert.equal(r.sent.length, 0);
-    assert.deepEqual(node.statuses, []);
+    assert.deepEqual(node.statuses, [{}]);
   }
 });
 
@@ -357,7 +333,7 @@ test("queue: close drops the queued messages with done() only and aborts the one
   }
   assert.equal(requests.length, 1, "a queued message never starts");
   assert.equal(node.warnings.length, 1, "the warning for the full queue only: a close is not a drain");
-  assert.deepEqual(node.statuses, []);
+  assert.deepEqual(node.statuses, [{}]);
 });
 
 test("aws3-config: a node with its own credentials gets its own client, destroyed on release and on close", () => {

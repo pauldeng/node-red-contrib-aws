@@ -81,6 +81,8 @@ function registerService(RED, spec) {
       node.status({ fill: "red", shape: "ring", text: latched.code });
       lastStatusCode = latched.code;
     }
+    // Node-RED keeps the last status of a restarted node on the canvas until the node sets a new one.
+    if (!latched) node.status({});
 
     // The status shows the code of the last failure. node.status() runs only when the code changes.
     const showError = (error) => {

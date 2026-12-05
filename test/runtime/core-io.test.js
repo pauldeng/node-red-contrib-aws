@@ -38,34 +38,6 @@ const fn = (id, func, wires) => ({ id, type: "function", z: "tab1", func, output
 const dbg = (id) => ({ id, type: "debug", z: "tab1", active: true, complete: "true", wires: [] });
 const inj = (id, wires) => ({ id, type: "inject", z: "tab1", payload: "", payloadType: "date", wires: [wires] });
 
-test("Function-node payload (other vm realm) is accepted: put then get", { skip: skipReason() }, async () => {
-  await nr.deploy([
-    tab,
-    cfg(),
-    inj("i1", ["f1"]),
-    // Object, array and Set are all created inside the Function sandbox; the Buffer is Node's.
-    fn(
-      "f1",
-      'msg.payload = { Item: { id: "fn", tags: ["x"], s: new Set(["a", "b"]), b: Buffer.from("hi") } };\nreturn msg;',
-      ["put1"],
-    ),
-    svc("put1", "put", ["f2"]),
-    fn("f2", 'msg.payload = { Key: { id: "fn" }, ConsistentRead: true };\nreturn msg;', ["get1"]),
-    svc("get1", "get", ["d1"]),
-    dbg("d1"),
-  ]);
-  const seen = nr.waitForDebug((d) => d.id === "d1");
-  await nr.inject("i1");
-  const { Item, $metadata } = (await seen).msg.payload;
-  assert.equal($metadata, undefined);
-  assert.equal(Item.id, "fn");
-  assert.deepEqual(Item.tags, ["x"]);
-  assert.deepEqual(Item.s.sort(), ["a", "b"]);
-  // Debug encodes a Buffer as { type: "Buffer", data }; a plain Uint8Array would be an object with numeric keys.
-  assert.equal(Item.b.type, "Buffer");
-  assert.deepEqual(Item.b.data, [...Buffer.from("hi")]);
-});
-
 test("INVALID_INPUT reaches Catch with the original msg", { skip: skipReason() }, async () => {
   await nr.deploy([
     tab,

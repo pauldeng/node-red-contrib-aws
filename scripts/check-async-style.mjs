@@ -4,7 +4,7 @@
 //      no `Promise.<x>` other than the concurrency combinators (all/allSettled/race/any/withResolvers)
 //   2. tests wait for signals, not time: no sleeps, no setInterval polling
 // Syntax is not proof of rejection handling; behavioral tests still prove settlement and cleanup.
-// Usage: node check-async-style.mjs <file-or-dir>... [--allow-timers]     exit 1 on any violation
+// Usage: node check-async-style.mjs <file-or-dir>...     exit 1 on any violation
 // A justified exception carries an inline comment on the same line:
 //   // allow-promise: <reason>     e.g. wrapping a callback-only API, a settle guard on a shared promise
 //   // allow-timer: <reason>       e.g. a bounded negative assertion, a process-boundary readiness poll
@@ -12,10 +12,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 
 const args = process.argv.slice(2);
-const allowTimers = args.includes("--allow-timers");
-const paths = args.filter((a) => !a.startsWith("--"));
+const paths = args;
 if (!paths.length) {
-  console.error("usage: check-async-style.mjs <file-or-dir>... [--allow-timers]");
+  console.error("usage: check-async-style.mjs <file-or-dir>...");
   process.exit(2);
 }
 
@@ -71,7 +70,7 @@ for (const f of files) {
         }
       };
       check(promiseRules, "promise");
-      if (!allowTimers && isTest(f)) check(timerRules, "timer");
+      if (isTest(f)) check(timerRules, "timer");
     });
 }
 console.log(`\n${files.length} files scanned, ${violations} violation(s)`);

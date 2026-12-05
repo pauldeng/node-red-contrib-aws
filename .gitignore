@@ -7,6 +7,5 @@ coverage/
 .codex/
 *.log
 .env
-test/e2e/screenshots/
 mise.local.toml
 mise.*.local.toml

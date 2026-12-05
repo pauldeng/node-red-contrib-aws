@@ -20,10 +20,10 @@ exports.expect = base.expect;
 
 // One Node-RED for each spec file, started before its first test and stopped after its last. A test deploys its own
 // flow (a full deploy replaces all flows) and gets a new page. Returns the handle that startNodeRed returns.
-exports.useNodeRed = () => {
+exports.useNodeRed = ({ env } = {}) => {
   const nr = {};
   base.test.beforeAll(async () => {
-    Object.assign(nr, await startNodeRed());
+    Object.assign(nr, await startNodeRed({ env: typeof env === "function" ? await env() : env }));
   });
   base.test.afterAll(async () => {
     await nr.stop?.();

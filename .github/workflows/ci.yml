@@ -19,10 +19,12 @@ jobs:
         with: { node-version: "${{ matrix.node }}", cache: npm }
       - run: npm ci
       - run: npm run lint && npm run format:check
+        if: matrix.node == '26' # independent of the Node version
       - run: npm run check && npm run test:unit
       - run: npm audit --omit=dev
-  # Editor behavior in a real browser. Each spec starts its own Node-RED. The Test connection tests start LocalStack
-  # when the secret exists; a pull request from a fork has no secret, so those tests skip.
+        if: matrix.node == '26'
+  # Editor behavior in a real browser. Each spec starts its own Node-RED. The tests that call AWS use one LocalStack
+  # (started once in global-setup) when the secret exists; a pull request from a fork has no secret, so those tests skip.
   editor:
     name: editor tests (Node 26)
     needs: fast
@@ -64,6 +66,13 @@ jobs:
       - run: npm ci
       - run: npm run test:pull
       - run: npm run test:runtime
+        if: matrix.node == '24'
         timeout-minutes: 6
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
+      # Unit and runtime tiers in one run with coverage of packages/** and its thresholds (instead of a second plain run).
+      - run: npm run test:coverage
+        if: matrix.node == '26'
+        timeout-minutes: 8
         env:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}

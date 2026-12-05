@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Local package sanity checks; --release adds publication metadata requirements.
+// Local package sanity checks.
 // Source heuristics are advisory; this is not the official Flow Library scorecard
 // or a substitute for actual loading, credential-export, and clean-install tests.
 // Usage: node check-package.mjs [package-dir]   (exit 1 on any FAIL; WARN never fails)
@@ -7,8 +7,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, resolve, basename } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const release = process.argv.includes("--release");
-const dir = resolve(process.argv.slice(2).find((a) => !a.startsWith("--")) ?? ".");
+const dir = resolve(process.argv[2] ?? ".");
 const out = { fail: [], warn: [], pass: [] };
 const fail = (id, m) => out.fail.push(`${id} ${m}`);
 const warn = (id, m) => out.warn.push(`${id} ${m}`);
@@ -22,17 +21,15 @@ if (!existsSync(pkgPath)) {
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
 
 // ---- package.json (scorecard P-rules) --------------------------------------
-if (release) {
-  if (pkg.private) fail("PKG", "private package cannot be published");
-  pkg.license ? pass("P01", `license ${pkg.license}`) : fail("P01", "package.json needs a license (SPDX id)");
-  pkg.repository || pkg.bugs
-    ? pass("P03", "repository/bugs present")
-    : fail("P03", "package.json needs repository or bugs");
-  /^@[^/]+\//.test(pkg.name ?? "")
-    ? pass("P04", `scoped name ${pkg.name}`)
-    : fail("P04", "new public packages should use a scoped name (@scope/name)");
-  for (const file of ["README.md", "LICENSE"]) if (!existsSync(join(dir, file))) fail("PKG", `${file} missing`);
-}
+pkg.private && fail("PKG", "private package cannot be published");
+pkg.license ? pass("P01", `license ${pkg.license}`) : fail("P01", "package.json needs a license (SPDX id)");
+pkg.repository || pkg.bugs
+  ? pass("P03", "repository/bugs present")
+  : fail("P03", "package.json needs repository or bugs");
+/^@[^/]+\//.test(pkg.name ?? "")
+  ? pass("P04", `scoped name ${pkg.name}`)
+  : fail("P04", "new public packages should use a scoped name (@scope/name)");
+for (const file of ["README.md", "LICENSE"]) if (!existsSync(join(dir, file))) fail("PKG", `${file} missing`);
 (pkg.keywords ?? []).includes("node-red")
   ? pass("P05", "keyword node-red")
   : fail("P05", 'keywords must include "node-red"');
@@ -93,9 +90,6 @@ for (const [key, rel] of Object.entries(nodes)) {
     );
   /fa-(layer-group|circle-notch|stream|network-wired)\b/.test(htmlSrc) &&
     warn("ICON", `${basename(html)}: uses a Font Awesome 5+ icon name; Node-RED ships FA 4.7 only`);
-  const credsInDefaults = /defaults\s*:\s*{[^}]*\b(password|token|secret|apiKey)\b/is.test(htmlSrc);
-  credsInDefaults &&
-    warn("SECRET", `${basename(html)}: possible secret in defaults; inspect credentials/export behavior`);
 }
 
 // ---- examples (scorecard N02) -----------------------------------------------

@@ -3,6 +3,7 @@
 // Editor helpers: readiness by real state, programmatic dialog opening (no canvas double-click race),
 // tray animation settled, config-node tray ids, overflow measurement, both themes, deploy from the editor.
 const { expect } = require("@playwright/test");
+const { skipReason } = require("../helpers/aws-target");
 
 const THEMES = ["light", "dark"];
 const VIEWPORTS = [
@@ -191,6 +192,151 @@ async function expectRows(page, prefix, rows) {
   }
 }
 
+// The editor and the runtime must give the same verdict on a saved node. The runtime is the oracle: a service node
+// that it rejects shows the red status INVALID_CONFIG; a node that it accepts shows none (comms publishes the empty
+// status of a valid node only to clear an older one). A case is { label, nodes, node, run }: the nodes of the flow, the
+// id of the node that the editor judges and the id of the service node that the runtime judges (default: the same).
+// "Absent" counts as "accepts" only with evidence that nothing is pending: the constructor of a service node sets its
+// status synchronously (packages/core/lib/run.js, the catch block), and nr.deploy resolves on the log line "Started
+// flows", which Node-RED writes after it has created every node (runtime flows/index.js). The status events are
+// already on the websocket then. A barrier node sets its status when an inject fires after the deploy; one websocket
+// keeps the order, so every earlier status has arrived when the barrier status does. Two control nodes with a fixed
+// verdict (valid, invalid) fail the test when the status pipeline delivers nothing at all.
+// Fails with the labels that differ, or with the id of a node that shows another code (for example NO_CONFIG).
+let barrierId = 0;
+async function expectParity(page, nr, cases) {
+  const id = `parityBarrier${barrierId++}`;
+  const ok = service("aws3-dynamodb", "parityOk", { operation: "get" });
+  const bad = service("aws3-dynamodb", "parityBad", { operation: "no-such-operation" });
+  const barrier = [
+    { id: `${id}Inj`, type: "inject", z: TAB.id, payload: "", payloadType: "date", wires: [[id]] },
+    { id, type: "function", z: TAB.id, outputs: 0, func: 'node.status({ text: "barrier" }); return null;', wires: [] },
+  ];
+  const flows = [TAB, CONFIG, ok, bad, ...cases.flatMap((c) => c.nodes), ...barrier];
+  nr.statusLog.clear();
+  const seen = nr.waitForStatus(id, (s) => s.text === "barrier");
+  await Promise.all([
+    seen,
+    (async () => {
+      await nr.deploy(flows);
+      await nr.inject(`${id}Inj`);
+    })(),
+  ]);
+  const accepts = (node) => {
+    const text = nr.statusLog.get(node)?.text;
+    if (!text) return true;
+    if (text === "INVALID_CONFIG") return false;
+    throw new Error(`${node}: unexpected status ${text}`);
+  };
+  expect(
+    [accepts(ok.id), accepts(bad.id)],
+    "control nodes: runtime accepts the valid one, rejects the invalid one",
+  ).toEqual([true, false]);
+  await gotoEditor(page, nr);
+  const ids = [ok.id, bad.id, ...cases.map((c) => c.node)];
+  const valid = await page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, RED.nodes.node(id).valid])), ids);
+  expect([valid[ok.id], valid[bad.id]], "control nodes: editor accepts the valid one, rejects the invalid one").toEqual(
+    [true, false],
+  );
+  const differ = [];
+  for (const { label, node, run } of cases) {
+    const runtime = accepts(run ?? node);
+    if (runtime !== valid[node])
+      differ.push(
+        `${label}: runtime ${runtime ? "accepts" : "rejects"}, editor ${valid[node] ? "accepts" : "rejects"}`,
+      );
+  }
+  expect(differ, "editor and runtime differ").toEqual([]);
+}
+// Cases for one property of a service node: every value, as saved JSON (undefined = the property is absent).
+let parityId = 0;
+const parityCases = (type, base, key, values) =>
+  values.map((value) => {
+    const id = `par${parityId++}`;
+    return {
+      label: `${key}=${JSON.stringify(value)} with ${JSON.stringify(base)}`,
+      node: id,
+      nodes: [service(type, id, { ...base, [key]: value })],
+    };
+  });
+
+// The settings that every service dialog has, as saved values: the editor and the runtime must agree on all of them.
+function coreParity(type, base) {
+  const c = (key, values, extra = {}) => parityCases(type, { ...base, ...extra }, key, values);
+  const keys = { credSource: "keys", credentials: { accessKeyId: "a", secretAccessKey: "b" } };
+  const booleans = [undefined, true, false, "true", "false", "", null, 0, 1, ["true"], {}];
+  return [
+    ...c("timeout", [
+      undefined,
+      null,
+      "",
+      "30",
+      30,
+      " 30 ",
+      "  ",
+      "0",
+      0,
+      901,
+      900,
+      "1",
+      "abc",
+      true,
+      [30],
+      {},
+      1.5,
+      "1e2",
+    ]),
+    ...c("maxConcurrent", [undefined, null, "", 0, "0", 1, "1", 1000, 1001, "1.5", 1.5, "abc", true, [5]]),
+    ...c("queueLimit", [undefined, null, "", -1, "-1", 0, "0", 100000, 100001, "abc", 1.5, true]),
+    ...["inProp", "outProp"].flatMap((k) =>
+      c(k, [
+        undefined,
+        null,
+        "",
+        "payload",
+        "a b",
+        "payload.",
+        "__proto__",
+        "a.constructor.prototype",
+        "a[msg.k]",
+        "a[0].b",
+        "req",
+        "msg.req",
+        "a..b",
+        5,
+        0,
+        true,
+      ]),
+    ),
+    ...c("allowOverride", booleans),
+    ...c("credSource", [undefined, null, "", "config", "profile", "role", "KEYS", ["profile"], 5, false], {
+      profile: "dev",
+    }),
+    ...c("credSource", ["keys"], keys),
+    ...c("profile", [undefined, "", "  ", "dev", " dev", "${E2E_PROFILE}", " ${E2E_PROFILE}", 5], {
+      credSource: "profile",
+    }),
+    ...c("profile", [undefined, "", 5], { credSource: "config" }), // a hidden field never blocks
+  ];
+}
+
+// The reason to skip a test that needs AWS, or false. Same target and rule as the runtime tier. In CI without a target
+// it skips too (a fork pull request has no secret); any other target error (for example a real AWS setting) fails.
+function awsSkipReason() {
+  try {
+    return skipReason();
+  } catch (err) {
+    if (!err.message.startsWith("no AWS test target in CI")) throw err;
+    return err.message;
+  }
+}
+
+// The Debug sidebar and the canvas, as a user sees them.
+const openDebug = (page) => page.evaluate(() => RED.sidebar.show("debug"));
+const debugMessages = (page) => page.locator(".red-ui-debug-msg");
+const clickInject = (page, id) => page.locator(`#${id} .red-ui-flow-node-button-button`).click();
+const statusLabel = (page, id) => page.locator(`#${id} .red-ui-flow-node-status-label`);
+
 // One config node in default-chain mode, for flows that only need a valid reference.
 const CONFIG = { id: "cfg1", type: "aws3-config", name: "", region: "us-east-1", endpoint: "", credMode: "chain" };
 let row = 0; // a distinct canvas position for each node, so that no node hides another
@@ -218,7 +364,6 @@ module.exports = {
   openConfig,
   closeDialog,
   assertNoOverflow,
-  settled,
   setField,
   setTyped,
   checkCoreSettings,
@@ -228,4 +373,12 @@ module.exports = {
   deployFromEditor,
   savedFlow,
   expectRows,
+  expectParity,
+  awsSkipReason,
+  openDebug,
+  debugMessages,
+  clickInject,
+  statusLabel,
+  parityCases,
+  coreParity,
 };

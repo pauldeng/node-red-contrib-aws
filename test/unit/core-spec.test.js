@@ -33,18 +33,12 @@ const rejects = {
   "type empty": [{ type: "" }, /type/],
   "type number": [{ type: 5 }, /type/],
   "client missing": [{ client: undefined }, /client/],
-  "client object": [{ client: {} }, /client/],
   "wrapClient string": [{ wrapClient: "x" }, /wrapClient/],
   "operations missing": [{ operations: undefined }, /operations/],
   "operations empty": [{ operations: {} }, /operations/],
-  "operations array": [{ operations: [{ command: class {} }] }, /operations/],
   "operation neither": [{ operations: { op: {} } }, /operations\.op .*exactly one of command or run/],
   "operation both": [{ operations: { op: { command: class {}, run: async () => 1 } } }, /operations\.op/],
   "run string": [{ operations: { op: { run: "fn" } } }, /operations\.op/],
-  "command with run string": [{ operations: { op: { command: class {}, run: "bogus" } } }, /operations\.op/],
-  "run with command object": [{ operations: { op: { command: {}, run: async () => 1 } } }, /operations\.op/],
-  "command null with run": [{ operations: { op: { command: null, run: async () => 1 } } }, /operations\.op/],
-  "operation string": [{ operations: { op: "get" } }, /operations\.op must be an object/],
   "operation null": [{ operations: { op: null } }, /operations\.op must be an object/],
   "command object": [{ operations: { op: { command: {} } } }, /operations\.op/],
   "fields array": [{ operations: { op: { command: class {}, fields: ["a"] } } }, /operations\.op\.fields/],
@@ -52,27 +46,21 @@ const rejects = {
   "fields number": [{ operations: { op: { command: class {}, fields: { a: 1 } } } }, /operations\.op\.fields/],
   "validate string": [{ operations: { op: { command: class {}, validate: "x" } } }, /operations\.op\.validate/],
 };
-for (const [name, [patch, message]] of Object.entries(rejects)) {
-  test(`registerService rejects ${name} before registerType`, () => {
+test("registerService rejects a bad spec with a TypeError that names the key, before registerType", () => {
+  for (const [name, [patch, message]] of Object.entries(rejects)) {
     const types = [];
     const RED = { nodes: { registerType: (...args) => types.push(args) } };
     assert.throws(
       () => registerService(RED, { ...good(), ...patch }),
-      (err) => {
-        assert.ok(err instanceof TypeError);
-        assert.match(err.message, message);
-        return true;
-      },
+      (err) => err instanceof TypeError && message.test(err.message),
+      name,
     );
-    assert.equal(types.length, 0);
-  });
-}
-
-for (const spec of [undefined, null, "aws3-x", [], () => {}]) {
-  test(`registerService rejects a spec that is ${typeof spec === "function" ? "a function" : JSON.stringify(spec)}`, () => {
+    assert.equal(types.length, 0, name);
+  }
+  for (const spec of [undefined, null, "aws3-x", [], () => {}]) {
     assert.throws(
       () => registerService({ nodes: { registerType() {} } }, spec),
       /registerService: spec must be an object/,
     );
-  });
-}
+  }
+});

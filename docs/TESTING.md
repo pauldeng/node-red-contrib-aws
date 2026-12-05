@@ -4,18 +4,18 @@ This document describes the test tiers, the test targets, and the setup. For the
 
 ## Tiers
 
-| Tier    | Location              | Checks                                                | Needs                                             | Command                |
-| ------- | --------------------- | ----------------------------------------------------- | ------------------------------------------------- | ---------------------- |
-| check   | `scripts/check-*.mjs` | Package metadata, editor contract, async style        | Nothing                                           | `npm run check`        |
-| unit    | `test/unit`           | Pure logic                                            | Nothing                                           | `npm run test:unit`    |
-| runtime | `test/runtime`        | Node behavior in a real Node-RED against AWS services | LocalStack (Docker) or real AWS                   | `npm run test:runtime` |
-| e2e     | `test/e2e`            | Editor dialogs and validators in Chromium             | Playwright Chromium. LocalStack is optional       | `npm run test:e2e`     |
-| release | `test/release`        | The `npm pack` tarballs in a clean Node-RED install   | Network. LocalStack or real AWS for the AWS tests | `npm run test:release` |
+| Tier    | Location              | Checks                                                                                | Needs                                                                                                                         | Command                |
+| ------- | --------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| check   | `scripts/check-*.mjs` | Package metadata, editor contract, async style                                        | Nothing                                                                                                                       | `npm run check`        |
+| unit    | `test/unit`           | Pure logic                                                                            | Nothing                                                                                                                       | `npm run test:unit`    |
+| runtime | `test/runtime`        | Node behavior in a real Node-RED against AWS services                                 | LocalStack (Docker) or real AWS                                                                                               | `npm run test:runtime` |
+| e2e     | `test/e2e`            | Editor dialogs, validators (compared with the runtime), and flows built in the editor | Playwright Chromium. LocalStack or real AWS for `flows.spec.js` and one group of `aws3-config.spec.js` (they skip without it) | `npm run test:e2e`     |
+| release | `test/release`        | The `npm pack` tarballs in a clean Node-RED install                                   | Network. LocalStack or real AWS for the AWS tests                                                                             | `npm run test:release` |
 
 - `npm test` runs `check`, `unit`, and `runtime` one time.
 - `npm run lint` and `npm run format:check` check the source and the Markdown.
 - A focused run of one runtime file is `node --test --test-concurrency=1 test/runtime/<file>.test.js`.
-- The e2e tests start their own Node-RED for each spec file. Most of them call no AWS. The tests in the group "against LocalStack or AWS" of `aws3-config.spec.js` use the same target and the same skip rule as the runtime tier (`test/helpers/aws-target.js`). They start a LocalStack container if you set `LOCALSTACK_AUTH_TOKEN` and not `AWS_ENDPOINT_URL`. Without a target they skip. In CI, a missing target also skips them (a pull request from a fork has no secret). The runtime job is skipped there. To use one container for both tiers, start LocalStack and set `AWS_ENDPOINT_URL`. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
+- The e2e tests start their own Node-RED for each spec file. Most of them call no AWS. The tests of `flows.spec.js` and the group "against LocalStack or AWS" of `aws3-config.spec.js` use the same target and the same skip rule as the runtime tier (`test/helpers/aws-target.js`). They start a LocalStack container if you set `LOCALSTACK_AUTH_TOKEN` and not `AWS_ENDPOINT_URL`. Without a target they skip. In CI, a missing target also skips them (a pull request from a fork has no secret). The runtime job is skipped there. To use one container for both tiers, start LocalStack and set `AWS_ENDPOINT_URL`. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
 - Tests wait for events. They do not wait for a fixed time.
 
 ## Local setup (LocalStack)
@@ -81,7 +81,7 @@ The sweep stops with an error on an unknown argument. The sweep needs a target. 
 
 ## IAM policy for the tests
 
-The test IAM user needs only the actions that the tests and the sweep use. This list comes from the code of the tests (`test/runtime`, `test/release`, and `test/helpers/aws-target.js`). This list does not come from an AWS tool. Replace `ACCOUNT_ID` with your account ID. The example uses the region `ap-southeast-4`. Use your own region.
+The test IAM user needs only the actions that the tests and the sweep use. This list comes from the code of the tests (`test/runtime`, `test/release`, `test/e2e/flows.spec.js`, and `test/helpers/aws-target.js`). This list does not come from an AWS tool. Replace `ACCOUNT_ID` with your account ID. The example uses the region `ap-southeast-4`. Use your own region.
 
 ```json
 {
@@ -143,15 +143,19 @@ Notes:
 - The tests do not use tags, `UpdateTable`, or a customer-managed KMS key. If you add such a test, add the action to the policy.
 - This policy comes from the code. This repository has not run the tests with an IAM user that has only this policy. If a test fails with `AccessDeniedException`, add the action that the message names.
 
+## Coverage
+
+`npm run test:coverage` runs the unit and the runtime tests in one run with the built-in coverage of Node (`--experimental-test-coverage`), limited to `packages/**` (the test kit is excluded: every test drives it). The Node-RED child processes inherit `NODE_V8_COVERAGE`, so their code counts too. It needs the same target as the runtime tier (`LOCALSTACK_AUTH_TOKEN` or `AWS_TEST_REAL=1`). Without a target, the AWS tests do not run and the coverage is below the limit. The script fails below 97 % lines, 94 % branches, and 96 % functions (the measured values minus 2 points). It does not measure the editor scripts of the HTML files: the e2e tests gate them. Playwright runs cannot be merged into this report without another tool.
+
 ## CI
 
 The workflow `.github/workflows/ci.yml` runs on each pull request and on each push to `main`. It has three jobs:
 
-| Job     | Node.js | Content                                                                                              |
-| ------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| fast    | 24, 26  | `npm run lint`, `npm run format:check`, `npm run check`, `npm run test:unit`, `npm audit --omit=dev` |
-| editor  | 26      | Installs Chromium, then `npm run test:e2e`. It keeps `test-results/` after a failure.                |
-| runtime | 24, 26  | `npm run test:pull`, then `npm run test:runtime` against LocalStack. One run at a time.              |
+| Job     | Node.js | Content                                                                                                                        |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| fast    | 24, 26  | `npm run check`, `npm run test:unit`. On 26 only: `npm run lint`, `npm run format:check`, `npm audit --omit=dev`               |
+| editor  | 26      | Installs Chromium, then `npm run test:e2e` (with LocalStack when the secret exists). It keeps `test-results/` after a failure. |
+| runtime | 24, 26  | `npm run test:pull`, then LocalStack: `npm run test:runtime` on 24, `npm run test:coverage` on 26. One run at a time.          |
 
 The editor job and the runtime job start after the fast job passes.
 

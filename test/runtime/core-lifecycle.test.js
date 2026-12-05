@@ -79,6 +79,9 @@ const flow = ({ table = "t1", timeout = "30" } = {}) => [
   dbg("dsib"),
   dbg("derr"),
 ];
+// Marker event, not a timer: debug messages reach the log in order, so when the sibling's answer is in, a message of
+// the aborted request (emitted before the abort returned) would be in it too.
+const strayAfter = (mark) => nr.debugLog.slice(mark).filter((d) => d.id === "derr" || d.id === "dout");
 const siblingWorks = async () => {
   const seen = nr.waitForDebug((d) => d.id === "dsib");
   await nr.inject("injsib");
@@ -117,12 +120,7 @@ for (const type of ["nodes", "full"]) {
       await nr.inject("injbh");
       const [sock] = await connected;
       const closed = once(sock, "close", { signal: AbortSignal.timeout(10_000) });
-      // Bounded negative window: the wait must time out because nothing arrives.
-      const nothing = assert.rejects(
-        nr.waitForDebug((d) => d.id === "derr" || d.id === "dout", 2000),
-        /timed out/,
-        "no Catch and no output for the aborted message",
-      );
+      const mark = nr.debugLog.length;
       const t0 = Date.now();
       // "nodes": only the bh node is modified (table), catch/debug stay alive and would show a Catch message.
       // "full": every node restarts.
@@ -130,8 +128,8 @@ for (const type of ["nodes", "full"]) {
       const took = Date.now() - t0;
       assert.ok(took < 5000, `redeploy took ${took} ms (Node-RED close budget is 15 s)`);
       await closed;
-      await nothing;
       await siblingWorks();
+      assert.deepEqual(strayAfter(mark), [], "no Catch and no output for the aborted message");
     },
   );
 }
@@ -162,15 +160,11 @@ test(
     await nr.inject("injbh");
     const [req] = await stalled;
     const canceled = once(req.socket, "close", { signal: AbortSignal.timeout(10_000) });
-    const nothing = assert.rejects(
-      nr.waitForDebug((d) => d.id === "derr" || d.id === "dout", 2000),
-      /timed out/,
-      "no Catch and no output for the canceled message",
-    );
+    const mark = nr.debugLog.length;
     await nr.deploy(shared("stall-b"), "nodes"); // only bh changes; cfgS and sib keep running
     await canceled;
-    await nothing;
     await siblingWorks();
+    assert.deepEqual(strayAfter(mark), [], "no Catch and no output for the canceled message");
   },
 );
 

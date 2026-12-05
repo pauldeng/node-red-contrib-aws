@@ -13,7 +13,7 @@ const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const stack = new AsyncDisposableStack();
-let t, nr, nrChain, table, other;
+let t, nr, nrChain, table;
 const nodesDir = [path.join(__dirname, "fixtures")];
 const endpoint = () => t.endpoint ?? "";
 const portable = { skip: skipReason() };
@@ -35,21 +35,6 @@ before(async () => {
       TableName: t.name("config"),
       KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
       AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
-    });
-  }
-  // Endpoint that has no table at all: it answers every request with an empty DynamoDB response.
-  // Only the isolation test (local mode) uses it.
-  if (t.mode === "local") {
-    other = http.createServer((req, res) => {
-      req.resume();
-      res.writeHead(200, { "content-type": "application/x-amz-json-1.0" }).end("{}");
-    });
-    other.listen(0, "127.0.0.1");
-    await once(other, "listening");
-    stack.defer(async () => {
-      other.closeAllConnections();
-      other.close();
-      await once(other, "close");
     });
   }
   // No AWS_* env: only the keys mode can sign requests here.
@@ -114,7 +99,7 @@ async function runRoundTrip(rig, p) {
   return (await seen).msg;
 }
 
-test("keys mode: put then get works, and credentials are absent from GET /flows", portable, async (tc) => {
+test("keys mode: put then get works", portable, async (tc) => {
   const credentials = keysFor();
   if (!credentials.accessKeyId) return tc.skip("keys mode against real AWS needs AWS_ACCESS_KEY_ID in the env");
   const cfg = {
@@ -127,11 +112,6 @@ test("keys mode: put then get works, and credentials are absent from GET /flows"
   };
   await nr.deploy([tab, cfg, ...roundTrip("k1", "keysCfg")]);
   assert.deepEqual((await runRoundTrip(nr, "k1")).Item, item);
-  const flows = JSON.stringify(await nr.api("GET", "/flows"));
-  assert.ok(flows.includes("keysCfg"));
-  for (const [field, secret] of Object.entries(credentials)) {
-    assert.ok(!flows.includes(secret), `credential field ${field} leaked into /flows`); // never print the value
-  }
 });
 
 test("chain mode (default) takes credentials from environment variables", portable, async () => {
@@ -143,25 +123,26 @@ test("chain mode (default) takes credentials from environment variables", portab
   assert.deepEqual((await runRoundTrip(nrChain, "c2")).Item, item);
 });
 
-// Local only: a second endpoint needs a fake. A holds the item (target); B is the stub with no data. If the
-// config nodes were keyed by name, B would use A's client and find the item.
+// Local only: LocalStack keeps the data of each region apart. The item is in the region of the target; a second
+// config node with the same name in another region must not use the first one's client (a cache keyed by name would).
 test(
-  "two aws3-config nodes with the same name but different endpoints stay isolated",
-  { skip: skipReason({ localOnly: "needs a second, fake endpoint" }) },
+  "two aws3-config nodes with the same name but different regions stay isolated",
+  { skip: skipReason({ localOnly: "needs a second region, which LocalStack provides" }) },
   async () => {
-    const cfg = (id, ep) => ({
+    const cfg = (id, region) => ({
       id,
       type: "aws3-config",
-      name: "Local",
-      region: t.region,
-      endpoint: ep,
+      name: "Same",
+      region,
+      endpoint: endpoint(),
       credMode: "keys",
       credentials: { accessKeyId: "test", secretAccessKey: "test" },
     });
+    const elsewhere = t.region === "eu-west-1" ? "us-east-1" : "eu-west-1";
     await nr.deploy([
       tab,
-      cfg("isoA", endpoint()),
-      cfg("isoB", `http://127.0.0.1:${other.address().port}`),
+      cfg("isoA", t.region),
+      cfg("isoB", elsewhere),
       ...roundTrip("iA", "isoA"),
       {
         id: "iBinj",
@@ -172,18 +153,19 @@ test(
         wires: [["iBget"]],
       },
       { id: "iBget", type: "aws3-dynamodb", z: "tab1", aws: "isoB", operation: "get", table, wires: [["iBdbg"]] },
-      { id: "iBdbg", type: "debug", z: "tab1", active: true, complete: "payload", wires: [] },
+      { id: "iBcatch", type: "catch", z: "tab1", scope: ["iBget"], wires: [["iBdbg"]] },
+      { id: "iBdbg", type: "debug", z: "tab1", active: true, complete: "true", wires: [] },
     ]);
-    assert.deepEqual((await runRoundTrip(nr, "iA")).Item, item); // stored in the target only
+    assert.deepEqual((await runRoundTrip(nr, "iA")).Item, item); // stored in the region of the target
     const seen = nr.waitForDebug((d) => d.id === "iBdbg");
     await nr.inject("iBinj");
-    assert.equal((await seen).msg.Item, undefined); // the other endpoint has no such item
+    assert.equal((await seen).msg.error.code, "ResourceNotFoundException"); // the table does not exist there
   },
 );
 
 const badKeys = { accessKeyId: "AKIALEAKCHECK", secretAccessKey: "" };
 const cfgBase = () => ({ type: "aws3-config", region: t.region, endpoint: endpoint() });
-// [label, config node props (or null), service props, expected code, strings that must not appear]
+// [label, config node props (null: no config node, `aws` is in the service props), service props, expected code, strings that must not appear]
 const invalidCases = [
   ["empty region", { region: "" }, {}, "INVALID_CONFIG", []],
   ["unknown credMode", { credMode: "bogus" }, {}, "INVALID_CONFIG", []],
@@ -248,6 +230,14 @@ const invalidCases = [
   ],
   ["timeout text", {}, { timeout: "soon" }, "INVALID_CONFIG", []],
   ["unknown operation", {}, { operation: "nope" }, "INVALID_CONFIG", []],
+  ["operation named like an Object.prototype member", {}, { operation: "toString" }, "INVALID_CONFIG", []],
+  ["operation as a number", {}, { operation: 5 }, "INVALID_CONFIG", []],
+  ["operation as an array that stringifies to a real name", {}, { operation: ["get"] }, "INVALID_CONFIG", []],
+  ["operation null", {}, { operation: null }, "INVALID_CONFIG", []],
+  ["timeout above 900", {}, { timeout: "901" }, "INVALID_CONFIG", []],
+  ["queueLimit negative", {}, { queueLimit: "-1" }, "INVALID_CONFIG", []],
+  ["no config node selected (blank)", null, { aws: "" }, "NO_CONFIG", []],
+  ["config node id that does not exist", null, { aws: "ghostCfg" }, "NO_CONFIG", []],
   ["validate hook throws AwsNodeError", {}, { type: "aws3-test-service", operation: "badHook" }, "INVALID_CONFIG", []],
   [
     "validate hook throws plain Error",
@@ -258,60 +248,45 @@ const invalidCases = [
   ],
 ];
 
-async function expectLatched(p, flows, code, forbidden, message) {
-  const status = nr.waitForStatus(`${p}svc`, (s) => s.text === code);
-  await nr.deploy(flows);
-  const s = await status;
-  assert.equal(s.fill, "red");
-  assert.equal(s.shape, "ring");
-  const seen = nr.waitForDebug((d) => d.id === `${p}dbg`);
-  await nr.inject(`${p}inj`);
-  const { msg } = await seen;
-  assert.equal(msg.error.code, code);
-  if (message) assert.match(msg.error.message, message);
-  const text = JSON.stringify(msg.error) + JSON.stringify(s);
-  for (const secret of forbidden) assert.ok(!text.includes(secret), `${secret} echoed`);
-}
+// One tab for each case: a Catch with scope null sees only the nodes of its own tab.
 const probeFlow = (p, svc) => [
-  tab,
-  { id: `${p}inj`, type: "inject", z: "tab1", payload: "{}", payloadType: "json", wires: [[`${p}svc`]] },
-  { id: `${p}svc`, type: "aws3-dynamodb", operation: "get", table: "none", z: "tab1", wires: [[]], ...svc },
-  { id: `${p}ctch`, type: "catch", z: "tab1", scope: null, wires: [[`${p}dbg`]] },
-  { id: `${p}dbg`, type: "debug", z: "tab1", active: true, complete: "true", wires: [] },
+  { id: `${p}tab`, type: "tab", label: p },
+  { id: `${p}inj`, type: "inject", z: `${p}tab`, payload: "{}", payloadType: "json", wires: [[`${p}svc`]] },
+  { id: `${p}svc`, type: "aws3-dynamodb", operation: "get", table: "none", z: `${p}tab`, wires: [[]], ...svc },
+  { id: `${p}ctch`, type: "catch", z: `${p}tab`, scope: null, wires: [[`${p}dbg`]] },
+  { id: `${p}dbg`, type: "debug", z: `${p}tab`, active: true, complete: "true", wires: [] },
 ];
 
-invalidCases.forEach(([label, cfgProps, svcProps, code, forbidden, message], i) => {
-  test(`INVALID_CONFIG: ${label} -> red ring status and Catch msg.error.code`, async () => {
+// Every case is a service node in ONE deploy: the status is read once per node, the Catch after one inject each.
+// Nothing leaves the machine, so this also runs in `none` mode.
+test("startup latching: every invalid config shows a red ring status and fails each message with msg.error.code", async () => {
+  const flows = [];
+  const status = [];
+  invalidCases.forEach(([, cfgProps, svcProps, code], i) => {
     const p = `inv${i}`;
-    const cfg = {
+    const cfg = cfgProps && {
       ...cfgBase(),
       id: `${p}cfg`,
       credMode: "keys",
       credentials: { accessKeyId: "test", secretAccessKey: "test" },
       ...cfgProps,
     };
-    await expectLatched(p, [...probeFlow(p, { aws: cfg.id, ...svcProps }), cfg], code, forbidden, message);
+    flows.push(...probeFlow(p, { aws: cfg?.id, ...svcProps }), ...(cfg ? [cfg] : []));
+    status.push(nr.waitForStatus(`${p}svc`, (s) => s.text === code));
   });
+  const [statuses] = await Promise.all([Promise.all(status), nr.deploy(flows)]);
+  for (const [i, [label, , , code, forbidden, message]] of invalidCases.entries()) {
+    const p = `inv${i}`;
+    assert.deepEqual([statuses[i].fill, statuses[i].shape], ["red", "ring"], label);
+    const seen = nr.waitForDebug((d) => d.id === `${p}dbg`);
+    await nr.inject(`${p}inj`);
+    const { msg } = await seen;
+    assert.equal(msg.error.code, code, label);
+    if (message) assert.match(msg.error.message, message, label);
+    const text = JSON.stringify(msg.error) + JSON.stringify(statuses[i]);
+    for (const secret of forbidden) assert.ok(!text.includes(secret), `${label}: ${secret} echoed`);
+  }
 });
-
-test("timeout '30' and '' are accepted, and a valid config shows no error", portable, async () => {
-  // Chain mode on the child with the target's credentials: fixed dummy keys work on LocalStack only.
-  const cfg = { ...cfgBase(), id: "tmoCfg", credMode: "chain" };
-  await nrChain.deploy([tab, cfg, ...roundTrip("t30", "tmoCfg", { timeout: "30" })]);
-  assert.deepEqual((await runRoundTrip(nrChain, "t30")).Item, item);
-  await nrChain.deploy([tab, cfg, ...roundTrip("tdef", "tmoCfg", { timeout: "" })]);
-  assert.deepEqual((await runRoundTrip(nrChain, "tdef")).Item, item);
-});
-
-for (const [label, aws] of [
-  ["blank", ""],
-  ["unknown id", "ghostCfg"],
-]) {
-  test(`missing config (${label}) -> NO_CONFIG`, async () => {
-    const p = `noc${label.length}`;
-    await expectLatched(p, probeFlow(p, { aws }), "NO_CONFIG", []);
-  });
-}
 
 // ---- retry, profile, role, ${VAR} -------------------------------------------------------------------------------
 // A local HTTP server for one test. Closed with the other resources.

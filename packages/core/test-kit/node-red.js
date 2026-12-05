@@ -1,7 +1,7 @@
 "use strict";
 // Test kit: part of the public API of @pauldeng/node-red-contrib-aws (subpath "./test-kit").
 // Real Node-RED child with temporary storage and an OS-assigned port (no probe/bind race).
-// Register comms waiters BEFORE deploy/inject; they do not replay prior debug messages.
+// Register comms waiters BEFORE deploy/inject; they do not replay prior debug messages. `debugLog` keeps them all, in order.
 // `packageDir`: the root of the package under test. Node-RED loads it through the nodesDir setting, with its icons and
 // examples, although it is not in node_modules. Node-RED loads the core package from the node_modules of the project.
 // `redJs` and `userDir` (a directory that the caller owns, with packages installed in it) are for a clean install. stop() keeps that userDir.
@@ -145,10 +145,22 @@ async function startNodeRed({
       await waitForLog(/Started (flows|modified flows|modified nodes)/, { after });
     };
     const inject = (id) => api("POST", `/inject/${id}`);
+    const decode = (d) => {
+      if (!/^(Object|array|error)/.test(d.format ?? "") || typeof d.msg !== "string") return d;
+      try {
+        return { ...d, msg: JSON.parse(d.msg) };
+      } catch {
+        return d; // truncated by debugMaxLength: keep the text
+      }
+    };
     ws = new WebSocket(`ws://127.0.0.1:${port}/comms`);
     await once(ws, "open", { signal: AbortSignal.timeout(timeoutMs) });
+    const debugLog = []; // every debug message since start, decoded: to assert that nothing arrived before a marker
+    const statusLog = new Map(); // node id -> last status published since start (clear() it to start a new window)
     ws.addEventListener("message", (ev) => {
       for (const { topic, data } of JSON.parse(ev.data)) {
+        if (topic === "debug") debugLog.push(decode(data));
+        if (topic.startsWith("status/")) statusLog.set(topic.slice(7), data); // the last status of each subscribed node
         for (const w of commsWaiters) if (w.match(topic, data)) w.resolve(data);
       }
     });
@@ -160,8 +172,7 @@ async function startNodeRed({
       }
     };
     subscribe("debug");
-    const decode = (d) =>
-      /^(Object|array|error)/.test(d.format ?? "") && typeof d.msg === "string" ? { ...d, msg: JSON.parse(d.msg) } : d;
+    subscribe("status/#"); // before any deploy: no subscribe-versus-deploy race; fills statusLog for every node
     const waitForDebug = async (predicate = () => true, ms = timeoutMs) =>
       decode(
         await wait(commsWaiters, (topic, data) => topic === "debug" && predicate(decode(data)), ms, "debug message"),
@@ -182,6 +193,8 @@ async function startNodeRed({
       waitForLog,
       waitForDebug,
       waitForStatus,
+      debugLog,
+      statusLog,
       subscribe,
       stop,
     };

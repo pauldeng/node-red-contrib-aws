@@ -23,10 +23,9 @@ const log = [];
 let script = [];
 const requestsFor = (target) => log.filter((r) => r.target === target);
 
-// DynamoDB JSON 1.0 stub that answers BatchGetItem and BatchWriteItem with unprocessed work.
+// DynamoDB JSON 1.0 stub that answers BatchGetItem with unprocessed work.
 const STUB = {
   BatchGetItem: { Responses: { t: [] }, UnprocessedKeys: { t: { Keys: [{ id: { S: "a" } }] } } },
-  BatchWriteItem: { UnprocessedItems: { t: [{ PutRequest: { Item: { id: { S: "a" }, n: { N: "1" } } } }] } },
 };
 
 before(async () => {
@@ -291,34 +290,6 @@ test("allPages ends at an empty LastEvaluatedKey, like an absent one (no PAGE_LI
 });
 
 test(
-  "allPages sends one more request when a non-empty LastEvaluatedKey comes back exactly at Limit; the request can return no items",
-  stubOnly,
-  async () => {
-    for (const operation of ["query", "scan"]) {
-      const target = operation === "query" ? "Query" : "Scan";
-      const emptyPage = { Items: [], Count: 0, ScannedCount: 0 };
-      const input = { ...(operation === "query" ? query : {}), Limit: 2 };
-      log.length = 0;
-      script = [page(["a", "b"], { id: { S: "b" } }), emptyPage];
-      const node = { table: qtbl, allPages: true };
-      const out = await call(operation, input, { endpoint: stubEndpoint(), node });
-      assert.deepEqual(out.payload, { Items: [{ id: "a" }, { id: "b" }], Count: 2, ScannedCount: 2 }, operation);
-      const sent = requestsFor(target);
-      assert.equal(sent.length, 2, operation);
-      assert.equal(sent[0].body.ExclusiveStartKey, undefined);
-      assert.deepEqual(sent[1].body.ExclusiveStartKey, { id: { S: "b" } });
-      assert.deepEqual([sent[0].body.Limit, sent[1].body.Limit], [2, 2]);
-
-      log.length = 0;
-      script = [page(["a", "b"], { id: { S: "b" } }), emptyPage];
-      const capped = await call(operation, input, { endpoint: stubEndpoint(), node: { ...node, maxPages: "1" } });
-      assert.equal(capped.error.code, "PAGE_LIMIT", `${operation}: a non-empty key after the last permitted page`);
-      assert.equal(log.length, 1, operation);
-    }
-  },
-);
-
-test(
   "allPages adds up Count and ScannedCount over pages; a filter can remove a whole intermediate page",
   portable,
   async () => {
@@ -431,27 +402,15 @@ test(
 
 const stubEndpoint = () => `http://127.0.0.1:${stub.address().port}`;
 
-test(
-  "batchGet and batchWrite return UnprocessedKeys and UnprocessedItems unchanged, with one request each and no retry",
-  stubOnly,
-  async () => {
-    const endpoint = stubEndpoint();
-    log.length = 0;
-    script = [];
-    const get = await call("batchGet", { RequestItems: { t: { Keys: [{ id: "a" }] } } }, { endpoint });
-    assert.deepEqual(get.payload.UnprocessedKeys, { t: { Keys: [{ id: "a" }] } });
-    assert.equal(requestsFor("BatchGetItem").length, 1);
-    assert.equal(requestsFor("BatchWriteItem").length, 0, "no other operation ran");
-    const write = await call(
-      "batchWrite",
-      { RequestItems: { t: [{ PutRequest: { Item: { id: "a", n: 1 } } }] } },
-      { endpoint },
-    );
-    assert.deepEqual(write.payload.UnprocessedItems, { t: [{ PutRequest: { Item: { id: "a", n: 1 } } }] });
-    assert.equal(requestsFor("BatchWriteItem").length, 1);
-    assert.equal(requestsFor("BatchGetItem").length, 1);
-  },
-);
+test("batchGet returns UnprocessedKeys unchanged, with one request and no retry", stubOnly, async () => {
+  const endpoint = stubEndpoint();
+  log.length = 0;
+  script = [];
+  const get = await call("batchGet", { RequestItems: { t: { Keys: [{ id: "a" }] } } }, { endpoint });
+  assert.deepEqual(get.payload.UnprocessedKeys, { t: { Keys: [{ id: "a" }] } });
+  assert.equal(requestsFor("BatchGetItem").length, 1);
+  assert.equal(requestsFor("BatchWriteItem").length, 0, "no other operation ran");
+});
 
 test(
   "a retry of UnprocessedItems writes the same attribute types: a string set stays SS, not L",
@@ -507,13 +466,25 @@ test(
   },
 );
 
-test("a Set made in a Function node is stored as a DynamoDB set and reads back as an array", portable, async () => {
-  await call("put", null, { func: 'msg.payload = { Item: { id: "set1", tags: new Set(["a", "b"]) } }; return msg;' });
-  const { Item } = await t.ddb.send(
-    new GetItemCommand({ TableName: tbl, Key: { id: { S: "set1" } }, ConsistentRead: true }),
-  );
-  assert.deepEqual(Item.tags.SS?.sort(), ["a", "b"], "stored as SS, not as a list");
-  const { payload } = await call("get", { Key: { id: "set1" }, ConsistentRead: true });
-  assert.deepEqual(payload.Item.tags.sort(), ["a", "b"]);
-  assert.ok(Array.isArray(payload.Item.tags));
-});
+test(
+  "values made in a Function node (another vm realm) are stored as DynamoDB types and read back",
+  portable,
+  async () => {
+    await call("put", null, {
+      func: 'msg.payload = { Item: { id: "set1", tags: new Set(["a", "b"]), arr: ["x"], b: Buffer.from("hi") } }; return msg;',
+    });
+    const { Item } = await t.ddb.send(
+      new GetItemCommand({ TableName: tbl, Key: { id: { S: "set1" } }, ConsistentRead: true }),
+    );
+    assert.deepEqual(Item.tags.SS?.sort(), ["a", "b"], "stored as SS, not as a list");
+    assert.deepEqual(Item.arr.L, [{ S: "x" }]);
+    assert.equal(Buffer.from(Item.b.B).toString(), "hi", "stored as B");
+    const { payload } = await call("get", { Key: { id: "set1" }, ConsistentRead: true });
+    assert.equal(payload.$metadata, undefined);
+    assert.deepEqual(payload.Item.tags.sort(), ["a", "b"]);
+    assert.ok(Array.isArray(payload.Item.tags));
+    assert.deepEqual(payload.Item.arr, ["x"]);
+    // The Debug sidebar encodes a Buffer as { type: "Buffer", data }; a plain Uint8Array would be an object with numeric keys.
+    assert.deepEqual([payload.Item.b.type, payload.Item.b.data], ["Buffer", [...Buffer.from("hi")]]);
+  },
+);

@@ -7,9 +7,18 @@ const http = require("node:http");
 const { once } = require("node:events");
 const { test, expect, useNodeRed } = require("./fixtures");
 const E = require("./editor");
-const { startTarget, skipReason } = require("../helpers/aws-target");
+const { startTarget } = require("../helpers/aws-target");
 
-const nr = useNodeRed();
+// Whole-value variables: Node-RED replaces them before the runtime reads the node, the editor accepts them as they are.
+const nr = useNodeRed({
+  env: {
+    E2E_REGION: "us-east-1",
+    E2E_ENDPOINT: "http://localhost:4566",
+    E2E_PROFILE: "dev",
+    E2E_ROLE: "arn:aws:iam::123456789012:role/name",
+    E2E_ID: "ab",
+  },
+});
 
 const P = "node-config-input";
 const flow = [E.TAB, { ...E.CONFIG }, E.service("aws3-dynamodb", "ddb1", { operation: "get" })];
@@ -111,6 +120,7 @@ test("old flow without optional properties (name, endpoint, credMode): opens wit
   await nr.deploy([
     E.TAB,
     { id: "cfg1", type: "aws3-config", region: "us-west-2" },
+    { id: "cfg2", type: "aws3-config", region: "us-west-2", credMode: "", retryMode: "" }, // saved empty strings
     E.service("aws3-dynamodb", "ddb1", { operation: "get" }),
   ]);
   await E.gotoEditor(page, nr);
@@ -126,6 +136,11 @@ test("old flow without optional properties (name, endpoint, credMode): opens wit
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { config: true });
   expect(await page.evaluate(() => RED.nodes.node("cfg1").credMode)).toBe("chain"); // saved as chain
+  expect(await E.nodeState(page, "cfg2")).toMatchObject({ valid: true, errors: [] });
+  await E.openConfig(page, "aws3-config", "cfg2");
+  await expect(page.locator(`#${P}-credMode`)).toHaveValue("chain");
+  await expect(page.locator(`#${P}-retryMode`)).toHaveValue("standard");
+  await E.closeDialog(page, { save: false, config: true });
 });
 
 test("validators in the open dialog mark region, endpoint, role, retry and profile", async ({ page }) => {
@@ -272,6 +287,98 @@ test("validators on saved state: the config node is invalid, a valid one is not"
   }
 });
 
+test("editor and runtime agree on every saved value of every validated property", async ({ page }) => {
+  const padded = [" ${E2E_ID}", "${E2E_ID} "]; // Node-RED does not replace these: both sides reject them
+  const arn = "arn:aws:iam::123456789012:role/name";
+  const keys = { credentials: { accessKeyId: "id", secretAccessKey: "secret" } };
+  const base = { region: "us-east-1", endpoint: "", credMode: "chain", profile: "dev" };
+  const grid = (key, values, extra = {}) => values.map((value) => [key, value, extra]);
+  const grids = [
+    ...grid("region", [
+      undefined,
+      null,
+      "",
+      "  ",
+      5,
+      ["us-east-1"],
+      "eu-west-1",
+      " eu-west-1 ",
+      "${E2E_REGION}",
+      ...padded,
+    ]),
+    ...grid("endpoint", [
+      ...[undefined, null, "", "  ", "http://localhost:4566", " https://aws.example.com ", "ftp://x", "not a url"],
+      ...["http://user:pw@host", "http://user@host", "http://host/?token=x", "http://host/?", "http://host#"],
+      ...["http://host/#frag", "http://host/a%3Fb", 5, ["http://x"], "${E2E_ENDPOINT}", ...padded],
+    ]),
+    ...grid("credMode", [undefined, null, "", "chain", "profile", "keys", "KEYS", "other", 5, false], keys),
+    // The profile is required only in the mode profile; another mode ignores it.
+    ...grid("profile", [undefined, null, "", "  ", "dev", 5, "${E2E_PROFILE}", ...padded], { credMode: "profile" }),
+    ...grid("profile", [undefined, "", "dev", 5, ...padded], { credMode: "keys", ...keys }),
+    ...grid("roleArn", [
+      undefined,
+      null,
+      "",
+      "  ",
+      arn,
+      ` ${arn} `,
+      "role",
+      "arn:aws:iam::1:role/x",
+      5,
+      "${E2E_ROLE}",
+      ...padded,
+    ]),
+    ...grid("externalId", [undefined, "", "  ", "ab", "a", "a b", "ext/1:x@y", 5, "${E2E_ID}", ...padded]),
+    ...grid("sessionName", [
+      undefined,
+      "",
+      "  ",
+      "ab",
+      "a",
+      "a/b",
+      "x".repeat(64),
+      "x".repeat(65),
+      5,
+      "${E2E_ID}",
+      ...padded,
+    ]),
+    ...grid("maxAttempts", [
+      undefined,
+      null,
+      "",
+      "3",
+      3,
+      " 4 ",
+      "10",
+      10,
+      "1e1",
+      0,
+      "0",
+      11,
+      "2.5",
+      1.5,
+      "x",
+      true,
+      [],
+      [5],
+    ]),
+    ...grid("retryMode", [undefined, null, "", "standard", "adaptive", "ADAPTIVE", "fast", 5]),
+  ];
+  const cases = grids.map(([key, value, extra], i) => {
+    const props = { ...base, ...extra, [key]: value };
+    return {
+      label: `${key}=${JSON.stringify(value)} with ${JSON.stringify(extra)}`,
+      node: `parCfg${i}`,
+      run: `parSvc${i}`,
+      nodes: [
+        { ...E.CONFIG, ...props, id: `parCfg${i}` },
+        E.service("aws3-dynamodb", `parSvc${i}`, { aws: `parCfg${i}`, operation: "get" }),
+      ],
+    };
+  });
+  await E.expectParity(page, nr, cases);
+});
+
 test("keys mode without a secret: the runtime latches INVALID_CONFIG and shows it on the service node", async () => {
   // The editor has no validator for credentials, so the runtime is the backstop. No message is sent, so no AWS call.
   // Own ids: a reused node id can replay an old status.
@@ -363,16 +470,8 @@ test("test connection with an unchanged saved secret: the server uses the stored
   }
 });
 
-// The AWS-backed tests use the same target and skip rule as the runtime tier. In CI without a target they skip
-// (a fork pull request has no secret); the runtime job is skipped there.
-let skip;
-try {
-  skip = skipReason();
-} catch (err) {
-  // Only the explicit case "CI without a token" skips. Any other target error (for example a real AWS setting) fails.
-  if (!err.message.startsWith("no AWS test target in CI")) throw err;
-  skip = err.message;
-}
+// The AWS-backed tests use the same target and skip rule as the runtime tier.
+const skip = E.awsSkipReason();
 test.describe("against LocalStack or AWS", () => {
   test.skip(Boolean(skip), skip);
   let target;

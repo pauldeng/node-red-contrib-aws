@@ -25,7 +25,7 @@ for (const dir of dirs) {
 for (const dir of dirs) {
   for (const script of ["check-package.mjs", "check-editor-contract.mjs"]) {
     console.log(`\n== ${script} ${dir.slice(root.length + 1)}`);
-    const r = spawnSync(process.execPath, [join(root, "scripts", script), dir, ...process.argv.slice(2)], {
+    const r = spawnSync(process.execPath, [join(root, "scripts", script), dir], {
       stdio: "inherit",
     });
     if (r.status !== 0) failed++;

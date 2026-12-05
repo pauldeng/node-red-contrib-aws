@@ -1,5 +1,5 @@
 "use strict";
-// Where runtime tests send AWS calls (DESIGN "Test targets"): `real` AWS, a `local` LocalStack container, or `none`.
+// Where runtime tests send AWS calls (docs/TESTING.md): `real` AWS, a `local` LocalStack container, or `none`.
 // Tests never start a container or read AWS env vars; they call startTarget() and pass t.childEnv to startNodeRed.
 // CLI: `node test/helpers/aws-target.js pull` | `sweep [--run-id <id>] [--delete]`.
 const { execFile, spawnSync } = require("node:child_process");
@@ -379,6 +379,5 @@ module.exports = {
   parseSweepArgs,
   validRunId,
   matchesPrefix,
-  IMAGE,
   SKIP_MESSAGE,
 };

@@ -5,7 +5,7 @@
 const { test, expect, useNodeRed } = require("./fixtures");
 const E = require("./editor");
 
-const nr = useNodeRed();
+const nr = useNodeRed({ env: { E2E_PROFILE: "dev" } });
 const P = "node-input";
 const OPS = ["getSecretValue", "createSecret", "putSecretValue", "describeSecret", "listSecrets", "deleteSecret"];
 const flowOf = (...nodes) => [E.TAB, { ...E.CONFIG }, ...nodes];
@@ -74,20 +74,24 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   expect(await E.savedFlow(nr, "sm1")).toMatchObject({ output: "response", parseJson: false });
 });
 
-test('checkbox pitfall: a saved string "false" opens unchecked and saves as the boolean false', async ({ page }) => {
-  await nr.deploy(flowOf(sm({ operation: "getSecretValue", output: "value", parseJson: "false" })));
-  await E.gotoEditor(page, nr);
-  // The saved state is not valid: parseJson must be a boolean.
-  expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: false, errors: ["parseJson"], badge: true });
-  await E.openNode(page, "sm1");
-  await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked(); // Node-RED alone would check it
-  await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-  await E.closeDialog(page);
-  expect(await page.evaluate(() => RED.nodes.node("sm1").parseJson)).toBe(false);
-  expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: true, errors: [], badge: false });
-  await E.deployFromEditor(page, nr);
-  expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
-});
+for (const text of ["false", "true"]) {
+  test(`checkbox pitfall: a saved string "${text}" opens unchecked and saves as the boolean false`, async ({
+    page,
+  }) => {
+    await nr.deploy(flowOf(sm({ operation: "getSecretValue", output: "value", parseJson: text })));
+    await E.gotoEditor(page, nr);
+    // The saved state is not valid: parseJson must be a boolean.
+    expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: false, errors: ["parseJson"], badge: true });
+    await E.openNode(page, "sm1");
+    await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked(); // Node-RED alone would check it
+    await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+    await E.closeDialog(page);
+    expect(await page.evaluate(() => RED.nodes.node("sm1").parseJson)).toBe(false);
+    expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: true, errors: [], badge: false });
+    await E.deployFromEditor(page, nr);
+    expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
+  });
+}
 
 test("per-operation rows, and the timeout validator in the same open dialog", async ({ page }) => {
   await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
@@ -163,6 +167,14 @@ test("validators in the open dialog: a saved output that is not valid is marked 
   await page.selectOption(`#${P}-operation`, "describeSecret");
   await E.noError(page, `#${P}-output`);
   await E.closeDialog(page, { save: false });
+  // The open dialog wins over the saved state: a saved bad output is hidden for listSecrets, marked once getSecretValue is chosen.
+  await nr.deploy(flowOf(sm({ operation: "listSecrets", output: "bogus" })));
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "sm1");
+  await E.noError(page, `#${P}-output`);
+  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.hasError(page, `#${P}-output`);
+  await E.closeDialog(page, { save: false });
 });
 
 test("validators on saved state: the node shows as invalid in the workspace", async ({ page }) => {
@@ -202,10 +214,32 @@ test("validators on saved state: the node shows as invalid in the workspace", as
   expect(await label(page, "ok")).toBe("secrets getSecretValue");
 });
 
+test("editor and runtime agree on every saved value of every validated property", async ({ page }) => {
+  const secrets = (base, key, values) => E.parityCases("aws3-secrets-manager", base, key, values);
+  const operations = [...OPS, "", undefined, 5, null, "get", "toString", "constructor", "__proto__"];
+  const outputs = [undefined, null, "", "value", "response", "VALUE", "bogus", 5, true, {}];
+  const booleans = [undefined, true, false, "true", "false", "", null, 0, 1, [], {}];
+  const cases = [
+    ...secrets({}, "operation", operations),
+    ...E.coreParity("aws3-secrets-manager", { operation: "describeSecret" }),
+    // output and parseJson count only for getSecretValue; parseJson only when the output is the value
+    ...["getSecretValue", "listSecrets"].flatMap((operation) => [
+      ...secrets({ operation }, "output", outputs),
+      ...[undefined, "", "value", "response"].flatMap((output) =>
+        secrets({ operation, output }, "parseJson", booleans),
+      ),
+    ]),
+  ];
+  await E.expectParity(page, nr, cases);
+});
+
 test("flow with missing optional properties opens without errors and shows the defaults", async ({ page }) => {
   // No name, secretId, output, parseJson or timeout.
   await nr.deploy(
-    flowOf(sm({ operation: "getSecretValue" }), E.service("aws3-secrets-manager", "sm2", { operation: "listSecrets" })),
+    flowOf(
+      sm({ operation: "getSecretValue" }),
+      E.service("aws3-secrets-manager", "sm2", { operation: "listSecrets", output: "" }),
+    ),
   );
   await E.gotoEditor(page, nr);
   for (const id of ["sm1", "sm2"]) {
@@ -224,6 +258,8 @@ test("flow with missing optional properties opens without errors and shows the d
   await E.closeDialog(page, { save: false });
   await E.openNode(page, "sm2");
   await E.expectRows(page, P, { secretId: false, output: false, parseJson: false, timeout: true });
+  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await expect(page.locator(`#${P}-output`)).toHaveValue("value"); // a saved "" is backfilled like a missing output
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { save: false });
 });
@@ -260,6 +296,9 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
 for (const [name, props] of [
   ["no operation", {}],
   ["unknown operation", { operation: "noSuchOperation" }],
+  ["operation null", { operation: null }],
+  ["operation that is not a string", { operation: 5 }],
+  ["operation that is an array", { operation: ["getSecretValue"] }],
 ]) {
   test(`imported node with ${name}: the open dialog shows the error and a chosen operation clears it`, async ({
     page,
@@ -268,6 +307,7 @@ for (const [name, props] of [
     await E.gotoEditor(page, nr);
     await E.openNode(page, "sm1");
     await E.hasError(page, `#${P}-operation`);
+    await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
     await page.selectOption(`#${P}-operation`, "getSecretValue");
     await E.noError(page, `#${P}-operation`);
   });

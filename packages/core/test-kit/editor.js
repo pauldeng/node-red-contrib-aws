@@ -72,6 +72,15 @@ function checkService({ nodeFile, htmlFile }) {
     }
   }
   assert.equal(validate.call({}, "no-such-operation"), false, "the editor rejects an unknown operation");
+  // A saved operation can be a key of Object.prototype: no validator may take it for a known operation or throw.
+  for (const operation of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(validate.call({}, operation), false, `the editor rejects the operation "${operation}"`);
+    for (const [name, def] of Object.entries(defaults)) {
+      for (const value of [undefined, "yes", true]) {
+        assert.doesNotThrow(() => def.validate?.call({ operation }, value), `defaults.${name}.validate, ${operation}`);
+      }
+    }
+  }
   checkCoreProperties(editor, spec);
   return { type, spec };
 }

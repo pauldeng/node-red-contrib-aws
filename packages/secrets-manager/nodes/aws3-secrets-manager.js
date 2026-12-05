@@ -89,4 +89,3 @@ module.exports = function (RED) {
 // For the unit tests only.
 module.exports.extractValue = extractValue;
 module.exports.validateConfig = validateConfig;
-module.exports.sanitize = sanitize;

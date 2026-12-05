@@ -34,3 +34,4 @@ This package has the `aws3-config` node and the `registerService` function for s
 - The node writes one debug log line for each message (operation, result code, time) and one warning when the queue becomes full and one when it is empty again.
 - `checkService` of the test kit checks the new properties: if a package has one of them, it must have all of them, with the default values and the credentials rows.
 - Added the README. It has the install steps. After an install with the Palette Manager, restart Node-RED.
+- A service node that starts with a valid configuration clears its status. Before, the red status of an earlier error stayed on the canvas after a deploy that fixed the node, because Node-RED keeps the last status of a restarted node.
