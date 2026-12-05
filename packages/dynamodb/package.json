@@ -1,7 +1,7 @@
 {
   "name": "@pauldeng/node-red-contrib-aws-dynamodb",
   "version": "0.1.0",
-  "description": "Node-RED node for Amazon DynamoDB (AWS SDK for JavaScript v3, DocumentClient)",
+  "description": "Node-RED node for Amazon DynamoDB (AWS SDK v3, DocumentClient), a service package of @pauldeng/node-red-contrib-aws",
   "license": "MIT",
   "repository": {
     "type": "git",
