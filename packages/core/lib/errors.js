@@ -1,5 +1,6 @@
 "use strict";
 const { types } = require("node:util");
+const { once } = require("node:events");
 
 // Error with a stable code. Node-RED exposes err.code to Catch nodes as msg.error.code.
 class AwsNodeError extends Error {
@@ -26,7 +27,22 @@ const isAwsNodeError = (err) => {
 };
 
 const GENERIC = new Set(["Error", "TypeError", "AggregateError", "AwsNodeError"]);
-const codeOf = (e) => (typeof e?.code === "string" && e.code !== "" ? e.code : undefined);
+const codeOf = (e) => {
+  const code = e?.code;
+  return typeof code === "string" && code !== "" ? code : undefined;
+};
+// The first inner code of an AggregateError. Each candidate is read once; one whose getter throws is skipped.
+const firstCode = (errors) => {
+  for (const e of errors) {
+    try {
+      const code = codeOf(e);
+      if (code) return code;
+    } catch {
+      // skip this candidate
+    }
+  }
+  return undefined;
+};
 
 // Any failure -> AwsNodeError, because SDK v3 errors carry name/$metadata but no code, and Catch reads msg.error.code.
 // Code order: existing string code (AggregateError: first inner code) -> name (with $metadata, or not generic) -> AWS_ERROR.
@@ -41,12 +57,31 @@ function toAwsNodeError(err) {
 function convert(err) {
   if (isAwsNodeError(err)) return err;
   if (!types.isNativeError(err)) return new AwsNodeError("AWS_ERROR", "Operation failed", { cause: err });
-  let code =
-    codeOf(err) ??
-    (err.name === "AggregateError" && Array.isArray(err.errors) ? err.errors.map(codeOf).find(Boolean) : undefined);
+  let code = codeOf(err);
+  if (!code && err.name === "AggregateError") {
+    const errors = err.errors;
+    if (Array.isArray(errors)) code = firstCode(errors);
+  }
   const name = typeof err.name === "string" && err.name !== "" ? err.name : undefined;
   if (!code && name && (err.$metadata || !GENERIC.has(name))) code = name;
   return new AwsNodeError(code || "AWS_ERROR", err.message || name || "Operation failed", { cause: err });
 }
 
-module.exports = { AwsNodeError, isAwsNodeError, toAwsNodeError };
+// For a hook that must be synchronous but returned a promise: wait for it and drop its rejection, so the rejection is
+// never unhandled. Called without await; the returned promise never rejects.
+async function ignoreRejection(promise) {
+  try {
+    await promise;
+  } catch {
+    // the hook already failed the node with INVALID_CONFIG
+  }
+}
+
+// Rejects when the signal aborts: the loser of a race against work that may disregard the signal. Abort `stop` when
+// the race is over, so the listener on `signal` goes away also when the caller keeps the signal.
+async function whenAborted(signal, stop) {
+  await once(signal, "abort", { signal: stop });
+  throw new Error(`aborted: ${signal.reason}`);
+}
+
+module.exports = { AwsNodeError, isAwsNodeError, toAwsNodeError, ignoreRejection, whenAborted };

@@ -381,7 +381,6 @@ test("editor and runtime agree on every saved value of every validated property"
 
 test("keys mode without a secret: the runtime latches INVALID_CONFIG and shows it on the service node", async () => {
   // The editor has no validator for credentials, so the runtime is the backstop. No message is sent, so no AWS call.
-  // Own ids: a reused node id can replay an old status.
   // Both promises are awaited together, so a failed deploy cannot leave the status wait unhandled.
   const [status] = await Promise.all([
     nr.waitForStatus("ddbNoKeys", (s) => s.text === "INVALID_CONFIG"),

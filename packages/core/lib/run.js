@@ -1,7 +1,8 @@
 "use strict";
 // registerService: runtime for every aws3-* service node.
 const { types } = require("node:util");
-const { AwsNodeError, isAwsNodeError, toAwsNodeError } = require("./errors");
+const { once } = require("node:events");
+const { AwsNodeError, isAwsNodeError, toAwsNodeError, ignoreRejection, whenAborted } = require("./errors");
 const { normalize } = require("./convert");
 const { parseNumber, isPlainObject, isUnset, resolveServiceSettings } = require("./validate");
 
@@ -39,7 +40,13 @@ function assign(msg, parts, path, value, dry) {
         if (!isData(own) || (last ? !own.writable : !isContainer(own.value))) throw new Error();
       } else {
         if (key in obj || !Object.isExtensible(obj)) throw new Error(); // an inherited value is not message data
-        if (Array.isArray(obj) && key >= obj.length && !Object.getOwnPropertyDescriptor(obj, "length").writable)
+        const index = (typeof key === "number" || /^(0|[1-9]\d*)$/.test(key)) && Number(key) < 2 ** 32 - 1;
+        if (
+          Array.isArray(obj) &&
+          index &&
+          key >= obj.length &&
+          !Object.getOwnPropertyDescriptor(obj, "length").writable
+        )
           throw new Error();
       }
       const fresh = () => (typeof parts[i + 1] === "number" ? [] : {});
@@ -117,7 +124,7 @@ function registerService(RED, spec) {
     RED.nodes.createNode(this, config);
     const node = this;
     let latched = null;
-    let configNode, op;
+    let configNode, op, fields;
     let svc = { maxConcurrent: 10, queueLimit: 1000, inProp: "payload", outProp: "payload", allowOverride: false };
     let deadlineMs = 30_000;
     let lastStatusCode = null; // null = status cleared; node.status() only when the code changes
@@ -125,7 +132,7 @@ function registerService(RED, spec) {
     // Startup never throws: an error is latched, shown at once, and fails every message.
     try {
       configNode = RED.nodes.getNode(config.aws);
-      if (!configNode || typeof configNode.client !== "function") {
+      if (!configNode || configNode.type !== "aws3-config" || typeof configNode.client !== "function") {
         throw new AwsNodeError("NO_CONFIG", "No AWS config node (aws3-config) is selected");
       }
       if (configNode.configError) throw configNode.configError;
@@ -139,7 +146,16 @@ function registerService(RED, spec) {
       }
       deadlineMs = parseNumber(config.timeout, { name: "timeout", min: 1, max: 900, def: 30 }) * 1000;
       svc = resolveServiceSettings(config, node.credentials, RED.util);
-      op.validate?.(config);
+      const checked = op.validate?.(config);
+      if (typeof checked?.then === "function") {
+        ignoreRejection(checked);
+        throw new AwsNodeError("INVALID_CONFIG", "validate must be synchronous");
+      }
+      fields = Object.freeze(
+        Object.entries(op.fields ?? {})
+          .filter(([prop]) => !isUnset(config[prop]))
+          .map(([prop, key]) => [key, config[prop]]),
+      );
     } catch (err) {
       // A copy with plain data: an error whose message is a getter cannot fail every later message.
       let message = "Invalid node configuration";
@@ -208,21 +224,21 @@ function registerService(RED, spec) {
       }
     };
 
-    async function start({ msg, send, done, queuedAt, settled }) {
+    async function start(job) {
+      const { msg, send, done, queuedAt } = job;
       active++;
       const startedAt = Date.now();
       let outcomeCode = "CLOSED"; // the message ended by a close
       const controller = new AbortController();
-      const aborted = Promise.withResolvers();
-      const finished = Promise.withResolvers();
+      const stopWaiting = new AbortController();
+      const aborted = whenAborted(controller.signal, stopWaiting.signal);
       const entry = {
         reason: null,
-        finished: finished.promise,
+        job,
         abort(reason) {
           if (this.reason) return;
           this.reason = reason;
           controller.abort(reason);
-          aborted.reject(new Error(`aborted: ${reason}`));
         },
       };
       inflight.add(entry);
@@ -234,9 +250,7 @@ function registerService(RED, spec) {
         const work = (async () => {
           try {
             const input = readInput(msg, svc.inParts, svc.inProp);
-            for (const [prop, key] of Object.entries(op.fields ?? {})) {
-              const value = config[prop];
-              if (isUnset(value)) continue;
+            for (const [key, value] of fields) {
               const given = Object.hasOwn(input, key) ? input[key] : undefined;
               if (given === undefined) input[key] = value;
               else if (given !== value && !svc.allowOverride) {
@@ -252,8 +266,9 @@ function registerService(RED, spec) {
             return { error };
           }
         })();
-        const outcome = await Promise.race([work, aborted.promise]);
+        const outcome = await Promise.race([work, aborted]);
         if (isClosed()) return;
+        if (entry.reason) throw new Error(`aborted: ${entry.reason}`); // a result that came after the deadline
         if ("error" in outcome) throw outcome.error;
         assign(msg, svc.outParts, svc.outProp, outcome.result); // a run result is passed as-is
         outcomeCode = "OK";
@@ -282,8 +297,8 @@ function registerService(RED, spec) {
         };
       } finally {
         clearTimeout(timer);
-        inflight.delete(entry);
-        active--;
+        stopWaiting.abort();
+        active--; // the slot is free before delivery; the entry stays in inflight until the message has ended
         pump();
         // pump() can start a job that begins a close: then this message ends like any other closed one
         if (closing) {
@@ -299,22 +314,31 @@ function registerService(RED, spec) {
           node.debug(
             `${op ? config.operation : "invalid"} ${safeCode(outcomeCode)} ${Date.now() - startedAt} ms, queued ${startedAt - queuedAt} ms`,
           );
-          finished.resolve();
-          settled.resolve();
+          inflight.delete(entry);
+          markSettled(job);
         }
       }
     }
 
-    node.on("input", (msg, send, done) => {
+    // Each message has its own EventTarget, so the end of a message wakes only its own waiters.
+    const markSettled = (job) => {
+      job.settled = true;
+      job.events.dispatchEvent(new Event("settled"));
+    };
+    const untilSettled = async (job) => {
+      if (!job.settled) await once(job.events, "settled");
+    };
+
+    // The handler resolves when the message has ended (the tests await it; Node-RED disregards it).
+    node.on("input", async (msg, send, done) => {
       // Node-RED removes input listeners only after the async close ends, so an input can arrive during close.
       if (closing) return settle(done);
-      const settled = Promise.withResolvers();
-      const job = { msg, send, done, queuedAt: Date.now(), settled };
+      const job = { msg, send, done, queuedAt: Date.now(), events: new EventTarget(), settled: false };
       const reject = (error) => {
         node.debug(`${op ? config.operation : "invalid"} ${safeCode(error.code)} 0 ms, queued 0 ms`);
         showError(error);
         settle(done, error);
-        settled.resolve();
+        markSettled(job);
       };
       if (latched)
         reject(new AwsNodeError(latched.code, latched.message)); // a bad node holds no slot
@@ -326,7 +350,7 @@ function registerService(RED, spec) {
         markFull();
         reject(new AwsNodeError("QUEUE_FULL", "Too many messages are waiting"));
       }
-      return settled.promise;
+      await untilSettled(job);
     });
 
     node.on("close", async (removed, done) => {
@@ -334,14 +358,19 @@ function registerService(RED, spec) {
       try {
         for (const job of queue.splice(head)) {
           settle(job.done); // dropped without Catch, like an in-flight message
-          job.settled.resolve();
+          markSettled(job);
         }
         head = 0;
         for (const entry of inflight) entry.abort("close");
-        await Promise.all([...inflight].map((entry) => entry.finished)); // settles at once: the race is aborted
+        for (const entry of [...inflight]) await untilSettled(entry.job); // settles at once: the race is aborted
       } finally {
-        if (svc.own) configNode?.release?.(node.id); // destroy the client of a node with its own credentials
-        done();
+        try {
+          if (svc.own) configNode?.release?.(node.id); // destroy the client of a node with its own credentials
+        } catch {
+          node.warn("The AWS client could not be released.");
+        } finally {
+          done();
+        }
       }
     });
   }

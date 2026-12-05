@@ -6,7 +6,7 @@ const { isPlainObject } = require("./validate");
 // Set -> array (elements converted too). Dates and other class instances stay as they are.
 function normalize(value) {
   if (value !== null && typeof value === "object" && !Array.isArray(value) && "$metadata" in value) {
-    return convert(Object.fromEntries(Object.entries(value).filter(([k]) => k !== "$metadata")));
+    return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (k === "$metadata" ? [] : [[k, convert(v)]])));
   }
   return convert(value);
 }

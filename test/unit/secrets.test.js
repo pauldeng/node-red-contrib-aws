@@ -3,7 +3,7 @@
 // the runtime in test/e2e/aws3-secrets-manager.spec.js.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { extractValue, validateConfig } = require("../../packages/secrets-manager/nodes/aws3-secrets-manager");
+const { extractValue, validateConfig, sanitize } = require("../../packages/secrets-manager/nodes/aws3-secrets-manager");
 
 // AWS rejects an empty secret, so "" can only be proven here.
 test("an empty SecretString is a value, not an absent secret", () => {
@@ -70,4 +70,25 @@ test("validateConfig: parseJson is absent, true or false; output response ignore
     assert.ok(runtimeAccepts(() => validateConfig({ output })));
   for (const output of ["VALUE", "bogus", 5, true, {}])
     assert.ok(!runtimeAccepts(() => validateConfig({ output })), String(output));
+});
+
+test("sanitize: the first code wins; a throwing candidate is skipped and later ones are not read", () => {
+  let reads = 0;
+  const later = Object.defineProperty(new Error("c"), "code", { get: () => (reads++, "LATER") });
+  const throwing = Object.defineProperty(new Error("t"), "code", {
+    get() {
+      throw new Error("getter");
+    },
+  });
+  const first = Object.assign(new Error("b"), { code: "FIRST" });
+  assert.equal(sanitize(new AggregateError([throwing, first, later], "all"), "op").code, "FIRST");
+  assert.equal(reads, 0);
+  // A getter on a later slot of the inner array is not read either.
+  const agg = new AggregateError([first], "all");
+  Object.defineProperty(agg.errors, 1, {
+    get() {
+      throw new Error("slot getter");
+    },
+  });
+  assert.equal(sanitize(agg, "op").code, "FIRST");
 });

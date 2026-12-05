@@ -331,16 +331,17 @@ test("S6: keys typed in a new config node and in a service node persist (not the
 
 // Menu > Import > Examples: pick a shipped example in the tree of the real Import dialog and import it.
 async function importExample(page, pkg, example) {
-  const tabs = await page.evaluate(() => RED.nodes.getWorkspaceOrder().length);
   await page.locator("#red-ui-header-button-sidemenu").click();
   await page.locator("#menu-item-import").click();
   await page.locator('#red-ui-clipboard-dialog-import-tabs a:has-text("Examples")').click();
   const tree = page.locator("#red-ui-clipboard-dialog-import-tab-examples");
   await tree.getByText(`@pauldeng/node-red-contrib-aws-${pkg}`, { exact: true }).click();
   await tree.getByText(example, { exact: true }).click();
-  await page.locator("#red-ui-clipboard-dialog-ok").click();
-  await expect(page.locator("#red-ui-clipboard-dialog-ok")).toBeHidden();
-  await page.waitForFunction((n) => RED.nodes.getWorkspaceOrder().length > n, tabs); // the example file is fetched, then its tab appears
+  // the example file is fetched, then its tab is added
+  await E.onEditorEvent(page, "flows:add", async () => {
+    await page.locator("#red-ui-clipboard-dialog-ok").click();
+    await expect(page.locator("#red-ui-clipboard-dialog-ok")).toBeHidden();
+  });
   await page.evaluate(() => RED.workspaces.show(RED.nodes.getWorkspaceOrder().at(-1))); // open the new tab
   // Node-RED gives the imported nodes new ids: find them by type. Every imported node must be valid in the editor.
   const ids = await page.evaluate(() => {

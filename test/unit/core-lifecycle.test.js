@@ -2,7 +2,7 @@
 // T3d code order with a fake RED: close first, AwsNodeError code, timeout, then the generic rules.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { once, EventEmitter } = require("node:events");
+const { once, EventEmitter, getEventListeners } = require("node:events");
 const { setImmediate } = require("node:timers/promises");
 const { setup } = require("../helpers/fake-red");
 const { AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
@@ -20,6 +20,7 @@ class Cmd {
 let impl;
 const signals = [];
 const cfgNode = {
+  type: "aws3-config",
   client: () => ({
     send: (command, opts) => {
       signals.push(opts.abortSignal);
@@ -38,7 +39,9 @@ const start = (node, msg = { payload: {} }) => {
   );
   return { run, sent, calls };
 };
-const ignoresSignal = () => new Promise(() => {}); // allow-promise: fake client that never settles
+const ignoresSignal = async () => {
+  await once(new EventEmitter(), "never"); // a fake client that never settles
+};
 
 test("timeout: TIMEOUT even when the call ignores the signal; no timer left; signal aborted with reason", async () => {
   const timers = new Set();
@@ -88,14 +91,22 @@ test("timeout vs other errors: a failure before the deadline keeps its rules; Ab
     await run;
     assert.equal(calls[0][0].code, code, String(thrown));
   }
-  // The SDK rejects with an AbortError when the controller aborts: the recorded reason wins.
+  // The SDK rejects with an AbortError when the controller aborts: the recorded reason wins. A client that resolves
+  // with partial data on abort is TIMEOUT too, not a success. Both run side by side: one deadline of waiting.
   impl = async (_c, { abortSignal }) => {
     await once(abortSignal, "abort");
     throw Object.assign(new Error("Request aborted"), { name: "AbortError" });
   };
-  const { run, calls } = start(node);
-  await run;
-  assert.equal(calls[0][0].code, "TIMEOUT");
+  const rejects = start(node);
+  impl = async (_c, { abortSignal }) => {
+    await once(abortSignal, "abort");
+    return { partial: true };
+  };
+  const partial = start(node);
+  await Promise.all([rejects.run, partial.run]);
+  assert.equal(rejects.calls[0][0].code, "TIMEOUT");
+  assert.equal(partial.calls[0][0].code, "TIMEOUT");
+  assert.equal(partial.sent.length, 0, "no partial result is sent");
 });
 
 test("close first: in-flight settles with done() only; no send, no status, no Catch; late call ignored", async () => {
@@ -103,18 +114,16 @@ test("close first: in-flight settles with done() only; no send, no status, no Ca
   const onUnhandled = (e) => unhandled.push(e);
   process.on("unhandledRejection", onUnhandled);
   try {
-    let release;
-    const gate = new Promise((r) => (release = r)); // allow-promise: test gate controlled by the test
+    const gate = new EventEmitter(); // a test gate controlled by the test
+    const release = () => gate.emit("release");
     impl = async () => {
-      await gate;
+      await once(gate, "release");
       throw new Error("late failure after close");
     };
     const node = make({ aws: "c", operation: "op", timeout: "30" });
     const one = start(node);
     const two = start(node);
-    const closed = Promise.withResolvers();
-    node.handlers.close(false, closed.resolve);
-    await closed.promise;
+    await node.handlers.close(false, () => {}); // resolves after the close callback
     await Promise.all([one.run, two.run]);
     for (const r of [one, two]) {
       assert.deepEqual(r.calls, [[]], "done() with no error, once");
@@ -213,7 +222,11 @@ test("aws3-config close: a destroy() that throws does not leak the other clients
   const destroyed = [];
   class Bad {
     destroy() {
-      throw new Error("boom");
+      throw Object.defineProperty(new Error("boom"), "name", {
+        get() {
+          throw new Error("name getter");
+        },
+      });
     }
   }
   class Good {
@@ -233,11 +246,12 @@ test("aws3-config close: a destroy() that throws does not leak the other clients
 function held() {
   const requests = [];
   const events = new EventEmitter();
-  impl = (command) => {
-    const gate = Promise.withResolvers();
-    requests.push({ n: command.input.n, release: (v = {}) => gate.resolve(v) });
+  impl = async (command) => {
+    const gate = new EventEmitter();
+    requests.push({ n: command.input.n, release: (v = {}) => gate.emit("release", v) });
     events.emit("request");
-    return gate.promise;
+    const [value] = await once(gate, "release");
+    return value;
   };
   const nth = async (i) => {
     while (requests.length <= i) await once(events, "request");
@@ -321,9 +335,7 @@ test("queue: close drops the queued messages with done() only and aborts the one
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 2 });
   const runs = [1, 2, 3].map((n) => start(node, msgOf(n)));
-  const closed = Promise.withResolvers();
-  node.handlers.close(false, closed.resolve);
-  await closed.promise;
+  await node.handlers.close(false, () => {}); // resolves after the close callback
   await Promise.all(runs.map((r) => r.run));
   for (const r of runs) {
     assert.deepEqual(r.calls, [[]], "done() with no error, once");
@@ -545,4 +557,140 @@ test("close: a queued done() that throws does not stop the drain or the abort", 
   assert.ok(requests.length === 1 && signals.at(-1).aborted, "the active request is aborted");
   await active.run;
   assert.deepEqual(node.errors, ["The message could not be delivered."]);
+});
+
+// A config node made by the aws3-config constructor with a recording RED.
+function newConfig() {
+  let Ctor;
+  const warnings = [];
+  const RED = {
+    ...adminStub,
+    nodes: {
+      createNode(node) {
+        node.handlers = {};
+        node.on = (ev, fn) => (node.handlers[ev] = fn);
+        node.debug = () => {};
+        node.warn = (m) => warnings.push(m);
+      },
+      registerType: (_t, ctor) => (Ctor = ctor),
+    },
+  };
+  configModule(RED);
+  return { node: new Ctor({ region: "us-east-1" }), warnings };
+}
+
+test("an async validate or wrapClient is INVALID_CONFIG, never an unhandled rejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const validate = async () => {
+      throw new Error("async validate");
+    };
+    const makeAsync = setup(
+      { type: "aws3-test", client: class {}, operations: { op: { command: Cmd, validate } } },
+      { c: cfgNode },
+    );
+    const node = makeAsync({ aws: "c", operation: "op" });
+    assert.deepEqual(node.statuses, [{ fill: "red", shape: "ring", text: "INVALID_CONFIG" }]);
+    const { run, calls } = start(node);
+    await run;
+    assert.equal(calls[0][0].code, "INVALID_CONFIG");
+    let wraps = 0;
+    const { node: config } = newConfig();
+    const spec = {
+      type: "w",
+      client: class {},
+      wrapClient: async () => {
+        wraps++;
+        throw new Error("async wrap");
+      },
+    };
+    for (let i = 0; i < 2; i++)
+      assert.throws(() => config.client(spec), { name: "AwsNodeError", code: "INVALID_CONFIG" });
+    assert.equal(wraps, 2, "a thenable is not cached");
+    await setImmediate();
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("aws3-config: each wrapping type has its own raw client; other types share one by class", () => {
+  const { node } = newConfig();
+  class A {
+    destroy() {}
+  }
+  const raws = [];
+  const wrap = (raw) => (raws.push(raw), { raw });
+  node.client({ type: "w1", client: A, wrapClient: wrap });
+  node.client({ type: "w2", client: A, wrapClient: wrap });
+  assert.notEqual(raws[0], raws[1], "a wrapper cannot change the raw client of another type");
+  assert.equal(node.client({ type: "p1", client: A }), node.client({ type: "p2", client: A }), "shared by class");
+});
+
+test("a config node that is not aws3-config is NO_CONFIG", () => {
+  const makeWrong = setup(
+    { type: "aws3-test", client: class {}, operations: { op: { command: Cmd } } },
+    { other: { type: "other-config", client: cfgNode.client } },
+  );
+  assert.deepEqual(makeWrong({ aws: "other", operation: "op" }).statuses, [
+    { fill: "red", shape: "ring", text: "NO_CONFIG" },
+  ]);
+});
+
+test("close: a release() that throws still calls done()", async () => {
+  const makeOwn = setup(
+    { type: "aws3-test", client: class {}, operations: { op: { command: Cmd } } },
+    {
+      c: {
+        ...cfgNode,
+        release() {
+          throw new Error("release");
+        },
+      },
+    },
+  );
+  const node = makeOwn({ aws: "c", operation: "op", credSource: "profile", profile: "dev" });
+  let closed = 0;
+  try {
+    await node.handlers.close(false, () => closed++);
+  } catch {
+    // without the fix the handler rejects with the release error
+  }
+  assert.equal(closed, 1);
+  assert.equal(node.warnings.length, 1);
+});
+
+test("no listener is left on the signal after a success, and many waiting messages give no listener warning", async () => {
+  const warnings = [];
+  const onWarning = (w) => warnings.push(w.name);
+  process.on("warning", onWarning);
+  try {
+    const { requests, nth } = held();
+    const node = make({ aws: "c", operation: "op", maxConcurrent: 1 });
+    const runs = Array.from({ length: 12 }, (_, n) => start(node, msgOf(n))); // 1 in flight, 11 waiting
+    for (let i = 0; i < 12; i++) (await nth(i)).release();
+    await Promise.all(runs.map((r) => r.run));
+    assert.equal(requests.length, 12);
+    assert.equal(getEventListeners(signals.at(-1), "abort").length, 0, "the abort wait is removed after a success");
+    await setImmediate(); // warnings are emitted on the next tick
+    assert.deepEqual(warnings, []);
+  } finally {
+    process.off("warning", onWarning);
+  }
+});
+
+test("a close that send() begins: the close callback runs after the message has ended", async () => {
+  impl = async () => ({});
+  const node = make({ aws: "c", operation: "op" });
+  const order = [];
+  let closing;
+  await node.handlers.input(
+    { payload: {} },
+    () => (closing = node.handlers.close(false, () => order.push("close"))),
+    () => order.push("done"),
+  );
+  await closing;
+  assert.deepEqual(order, ["done", "close"]);
 });

@@ -93,10 +93,13 @@ for (const text of ["false", "true"]) {
   });
 }
 
-test("per-operation rows, and the timeout validator in the same open dialog", async ({ page }) => {
+test("per-operation rows, the timeout validator, the core settings and the credential rows in one open dialog", async ({
+  page,
+}) => {
   await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
   await E.gotoEditor(page, nr);
   await E.openNode(page, "sm1");
+  await E.expectOperations(page, "secrets-manager", "aws3-secrets-manager");
   for (const op of OPS) {
     await page.selectOption(`#${P}-operation`, op);
     const get = op === "getSecretValue";
@@ -139,13 +142,6 @@ test("per-operation rows, and the timeout validator in the same open dialog", as
     await E.setField(page, timeout, value);
     await (valid ? E.noError(page, timeout) : E.hasError(page, timeout));
   }
-  await E.closeDialog(page, { save: false });
-});
-
-test("validators in the open dialog: the core settings and the credential rows", async ({ page }) => {
-  await nr.deploy(flowOf(sm({ operation: "describeSecret" })));
-  await E.gotoEditor(page, nr);
-  await E.openNode(page, "sm1");
   await E.checkCoreSettings(page);
   await E.closeDialog(page, { save: false });
 });

@@ -7,7 +7,7 @@ const { setup } = require("../helpers/fake-red");
 const { AwsNodeError } = require("@pauldeng/node-red-contrib-aws");
 
 const client = { name: "fake client" };
-const cfgNode = { client: () => client };
+const cfgNode = { type: "aws3-config", client: () => client };
 let behaviour;
 const received = [];
 const make = setup(
@@ -92,6 +92,8 @@ test("the result is written into message data: the accepted shapes", async () =>
     ["out.res", { out: sealedWithSlot }, (m) => m.out.res],
     ["a[1]", { a: [0, 0] }, (m) => m.a[1]], // an array index
     ["a[2]", { a: [0, 0] }, (m) => m.a[2]], // past the end: the array grows
+    ['a["01"]', { a: Object.defineProperty([0], "length", { writable: false }) }, (m) => m.a["01"]], // not an index
+    ["a[4294967295]", { a: Object.defineProperty([0], "length", { writable: false }) }, (m) => m.a[4294967295]], // above the index range
   ];
   for (const [outProp, extra, at] of cases) {
     const { run, sent, calls } = start(make({ aws: "c", operation: "op", outProp }), { payload: {}, ...extra });

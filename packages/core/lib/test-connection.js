@@ -3,7 +3,7 @@
 // with resolveSettings, calls sts:GetCallerIdentity with a temporary client, and returns a static message.
 // The request body is never logged or echoed. The transport is encrypted only if Node-RED uses HTTPS.
 const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
-const { AwsNodeError, toAwsNodeError } = require("./errors");
+const { AwsNodeError, toAwsNodeError, whenAborted } = require("./errors");
 const { clientConfig } = require("./client-config");
 const { ENV_REF, isPlainObject, resolveSettings, substituteEnv } = require("./validate");
 
@@ -164,13 +164,11 @@ module.exports = function registerTestRoute(RED) {
     }
     let client;
     const controller = new AbortController();
-    const aborted = Promise.withResolvers();
-    const timer = setTimeout(() => {
-      controller.abort();
-      aborted.reject(new Error("timeout"));
-    }, TIMEOUT_MS);
+    const stopWaiting = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       client = new STSClient(clientConfig(settings));
+      const aborted = whenAborted(controller.signal, stopWaiting.signal); // armed just before the race observes it
       // The work settles into a value, so a late failure after the timeout is not an unhandled rejection.
       const work = (async () => {
         try {
@@ -179,7 +177,7 @@ module.exports = function registerTestRoute(RED) {
           return { error };
         }
       })();
-      const { out, error } = await Promise.race([work, aborted.promise]);
+      const { out, error } = await Promise.race([work, aborted]);
       if (error) throw error;
       const isIdentity = /^\d{12}$/.test(out.Account) && /^arn:[\w-]+:(iam|sts)::\d{12}:\S+$/.test(out.Arn);
       if (!isIdentity || out.Arn.split(":")[4] !== out.Account)
@@ -192,6 +190,7 @@ module.exports = function registerTestRoute(RED) {
       return { ok: false, code, message: MESSAGES[code] };
     } finally {
       clearTimeout(timer);
+      stopWaiting.abort();
       client?.destroy();
     }
   }

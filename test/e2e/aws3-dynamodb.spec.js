@@ -117,6 +117,7 @@ test("per-operation rows: each operation shows only the fields it uses", async (
   await nr.deploy(flowOf(ddb({ operation: "get" })));
   await E.gotoEditor(page, nr);
   await E.openNode(page, "ddb1");
+  await E.expectOperations(page, "dynamodb", "aws3-dynamodb");
   for (const op of OPS) {
     await page.selectOption(`#${P}-operation`, op);
     const paged = PAGED.includes(op);

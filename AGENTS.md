@@ -20,6 +20,6 @@ Type names (`aws3-*`), persisted fields, message shapes, error codes, and the co
 - Each input settles once with `done()`/`done(err)`; `done(err)` always gets an `AwsNodeError` so Catch has `msg.error.code`.
 - The config node owns SDK clients until close. Service nodes own their in-flight messages; close aborts them without Catch.
 - Secrets use Node-RED credentials. Imported flows bypass editor validation: validate at runtime, latch config errors at startup.
-- `async`/`await` only: no promise chains or `new Promise` (`npm run check` enforces it; exceptions carry `allow-promise:`).
+- `async`/`await` only: no promise chains, `new Promise`, or `Promise.resolve`, with no exceptions (`npm run check` enforces it).
 - Documented Node-RED APIs only. Report passed/failed/not-run checks precisely.
 - `docs/DESIGN.md` and `docs/PLAN.md` are local-only; never commit them.

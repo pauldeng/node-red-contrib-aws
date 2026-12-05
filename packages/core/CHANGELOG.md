@@ -45,5 +45,12 @@ This package has the `aws3-config` node and the `registerService` function for s
 - Fixed: a close that starts while a message is delivered stops its send. The message ends with `done()` only.
 - The node clears the red status only after `send()` succeeds.
 - The button Test connection refuses a compressed request body (`BAD_CONTENT_TYPE`).
+- Fixed: a `validate` or `wrapClient` that returns a promise no longer causes an unhandled rejection, which can stop Node-RED. `validate` then latches `INVALID_CONFIG`, and `wrapClient` fails each message with `INVALID_CONFIG`. Both hooks must be synchronous.
+- Fixed: a node type with `wrapClient` gets its own raw client. Before, two wrapping types shared one raw client, and a DynamoDB document client changed the marshalling options of the other.
+- A service node accepts only a configuration node of the type `aws3-config` (`NO_CONFIG`).
+- Close: a client that fails to destroy or release no longer stops the other clients or the close callback.
+- An array key such as `"01"` is not an index: the rule for a fixed `length` applies only to canonical indices.
+- Faster: the field mapping is prepared at start, `normalize` converts the response in one pass, and the first inner error code is found without reading the others.
+- The test kit: `waitForStatus` waits only for a new status, not the status that Node-RED replays on subscribe. Waits use events.
 - Fixed: a service node frees its concurrency slot before it sends the message on. A message that comes back into the node at once is no longer rejected. With `queueLimit` 0, a rejected message no longer logs a full queue and an empty queue.
 - The test route answers `BUSY` with a different message when 4 tests are running in total.

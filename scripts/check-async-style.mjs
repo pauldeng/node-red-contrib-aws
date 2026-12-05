@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Enforced gate for the two rules the maintainer repeated most across five packages:
 //   1. runtime AND test code use async/await: no `.then/.catch/.finally` chains, no `new Promise`,
-//      no `Promise.<x>` other than the concurrency combinators (all/allSettled/race/any/withResolvers)
+//      no `Promise.<x>` other than the concurrency combinators (all/allSettled/race/any); waits use events
 //   2. tests wait for signals, not time: no sleeps, no setInterval polling
 // Syntax is not proof of rejection handling; behavioral tests still prove settlement and cleanup.
 // Usage: node check-async-style.mjs <file-or-dir>...     exit 1 on any violation
-// A justified exception carries an inline comment on the same line:
-//   // allow-promise: <reason>     e.g. wrapping a callback-only API, a settle guard on a shared promise
+// Rule 1 has no exception (owner rule: always async/await). A timer exception carries an inline comment:
 //   // allow-timer: <reason>       e.g. a bounded negative assertion, a process-boundary readiness poll
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -35,8 +34,8 @@ const promiseRules = [
   [/\.catch\s*\(/, ".catch(): use try/catch around await"],
   [/\.finally\s*\(/, ".finally(): use try/finally around await"],
   [
-    /\bPromise\.(?!all\b|allSettled\b|race\b|any\b|withResolvers\b)\w+\s*\(/,
-    "Promise.<x>(): only all/allSettled/race/any/withResolvers express concurrency",
+    /\bPromise\.(?!all\b|allSettled\b|race\b|any\b)\w+\s*\(/,
+    "Promise.<x>(): only all/allSettled/race/any express concurrency; wait with events.once()",
   ],
 ];
 const timerRules = [
@@ -63,7 +62,7 @@ for (const f of files) {
       const line = stripStringsAndComments(raw);
       const check = (rules, tag) => {
         for (const [re, why] of rules) {
-          if (re.test(line) && !raw.includes(`allow-${tag}:`)) {
+          if (re.test(line) && !(tag === "timer" && raw.includes("allow-timer:"))) {
             console.log(`${f}:${i + 1}: ${why}\n    ${t.slice(0, 120)}`);
             violations++;
           }

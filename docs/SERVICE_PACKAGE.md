@@ -39,7 +39,7 @@ Use this convention:
 
 Obey these rules:
 
-- Put the core package in `peerDependencies`. Do not put it in `dependencies`. A second copy of the core package registers `aws3-config` twice. The caret range `^0.1.0` follows the core version. While core is below 1.0.0, a new minor version of core needs a new release of your package. If your package needs a newer API, `apiVersion` tells the user to update core.
+- Put the core package in `peerDependencies`. Do not put it in `dependencies`. With `dependencies`, npm can install a private copy of the core package in your package. Node-RED loads only one `aws3-config` node, from the core package in the user directory. Your node then uses the `registerService` code of its private copy with a configuration node of another version (version skew). The `apiVersion` check of the private copy does not detect this. The caret range `^0.1.0` follows the core version. While core is below 1.0.0, a new minor version of core needs a new release of your package. If your package needs a newer API, `apiVersion` tells the user to update core.
 - Set the SDK version of each `@aws-sdk/client-*` package. A caret range, for example `^3.1185.0`, is allowed. An exact pin is also allowed. If you use the same version as the `@aws-sdk/credential-providers` dependency of the core package, the install holds one copy of `@aws-sdk/core`. To read that version, run `npm view @pauldeng/node-red-contrib-aws dependencies`. A different version only costs install size: npm installs a second copy of `@aws-sdk/core`, and the client works with the credentials of the core package. A release test of this repository proves it. The packages in this repository use exact pins.
 - Do not add a `"node-red": { "dependencies": [...] }` field. Node-RED hides the editor part of a module that another module lists in this field. The `package.json` of the user directory must list the hidden module too. Npm installs the core package as a peer, so the user directory does not list it. The `aws3-config` node then has no editor part. Without the field, npm installs the peer, and Node-RED shows the configuration node.
 - Use a `files` list. Put in it only the runtime files, the editor files, the examples, the README, the changelog, and the license.
@@ -72,8 +72,8 @@ The module is CommonJS.
 
 - `type` (string): the node type name.
 - `apiVersion` (optional, integer): the version of this API that the package was written for. The current version is `API_VERSION` (1), which the core package exports. If `apiVersion` is more than the version of the installed core package, `registerService` throws. The message gives both numbers and tells the user to update the core package. Set `apiVersion: 1`.
-- `client` (function): the SDK client class. The configuration node makes one client for each class. It destroys the client when it closes. Do not make or destroy a client yourself.
-- `wrapClient(raw)` (optional): returns a wrapper of the raw client, for example a DynamoDB document client. The configuration node keeps the wrapper with the raw client.
+- `client` (function): the SDK client class. The configuration node makes one client for each class, shared by the node types that use the class. It destroys the client when it closes. Do not make or destroy a client yourself.
+- `wrapClient(raw)` (optional, synchronous): returns a wrapper of the raw client, for example a DynamoDB document client. A node type with `wrapClient` gets its own raw client, because a wrapper can change the configuration of the raw client (the DynamoDB document client does). The configuration node keeps the wrapper with that raw client and destroys only the raw client. The wrapper borrows the raw client: it must not own other resources (timers, listeners, sockets), because nothing closes them. If `wrapClient` returns a promise, each message fails with `INVALID_CONFIG`.
 - `operations`: an object. Each key is an operation name. The editor `operation` field must use the same names.
 
 The node reads three saved properties: `aws` (the configuration node), `operation`, and `timeout`. The timeout is in seconds, from 1 to 900. The default is 30.
@@ -111,7 +111,7 @@ The `input` is a copy of the input property (`msg.payload` by default). If it is
 Each operation can also have these keys:
 
 - `fields`: an object that maps a node property to an input key, for example `{ resourceId: "ResourceId" }`. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. A node property that is set and is not a string gives `INVALID_CONFIG` at start, so the editor validator of this property must accept only a string (or an unset value). If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation.
-- `validate(config)`: runs one time when the node starts. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values.
+- `validate(config)`: synchronous. It runs one time when the node starts. If it returns a promise, the node latches `INVALID_CONFIG`. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values.
 
 ### Helpers
 
@@ -255,3 +255,9 @@ The kit does not test the tarball. Do that in "Publish the package".
 5. Install the published package in a clean user directory. Restart Node-RED. Deploy an example flow.
 
 A user installs the package with the Palette Manager or with `npm install` in the user directory. Npm installs the core package as a peer. The user must restart Node-RED after each install and each removal. The Palette Manager loads only the service node when it installs a service package. It does not load `aws3-config`, and it does not show a restart message. The service node cannot select a configuration node until Node-RED restarts. Put this note in the README of your package. A broken release needs a new version. Do not publish the same version again.
+
+## What core protects, and what it cannot
+
+Core keeps its own promises for each message of your node: each message ends one time with `done()` or `done(err)`, the time limit and a close end a message also when your `run` disregards the signal, an error that your code throws becomes an `AwsNodeError`, and a rejected promise of `run`, `validate`, or `wrapClient` does not stop Node-RED.
+
+Your package runs in the Node-RED process with all its rights. Core cannot stop code that runs a synchronous loop, keeps sockets or timers open after the time limit, reads the credentials that the process can read, or changes shared objects. Users must install only packages that they trust. To isolate a package that you do not trust, run it in another Node-RED process with its own AWS credentials.

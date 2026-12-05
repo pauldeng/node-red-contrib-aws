@@ -83,7 +83,7 @@ after(() => stack.disposeAsync());
 // Returns the whole message that reaches Debug: msg.payload on success, msg.error on failure.
 let seq = 0;
 async function call(operation, payload, { node = {}, func, endpoint } = {}) {
-  const k = ++seq; // unique ids per deploy: reused ids replay old comms status
+  const k = ++seq; // unique ids per deploy: statusLog keeps the last status of an id across deploys
   const id = (n) => `${n}${k}`;
   const source = func
     ? { id: id("src"), type: "function", z: id("tab"), func, outputs: 1, wires: [[id("svc")]] }
@@ -486,5 +486,115 @@ test(
     assert.deepEqual(payload.Item.arr, ["x"]);
     // The Debug sidebar encodes a Buffer as { type: "Buffer", data }; a plain Uint8Array would be an object with numeric keys.
     assert.deepEqual([payload.Item.b.type, payload.Item.b.data], ["Buffer", [...Buffer.from("hi")]]);
+  },
+);
+
+// The input, output, error and status contract of core (was core-io.test.js): the same Node-RED, a full deploy each.
+const ioTab = { id: "tab1", type: "tab", label: "t" };
+const ioCfg = () => ({ id: "cfg1", type: "aws3-config", region: t.region, endpoint: t.endpoint ?? "" });
+const ioSvc = (id, operation, wires, extra = {}) => ({
+  id,
+  type: "aws3-dynamodb",
+  z: "tab1",
+  aws: "cfg1",
+  operation,
+  table: tbl,
+  ...extra,
+  wires: [wires],
+});
+const ioFn = (id, func, wires) => ({ id, type: "function", z: "tab1", func, outputs: 1, wires: [wires] });
+const ioDbg = (id) => ({ id, type: "debug", z: "tab1", active: true, complete: "true", wires: [] });
+const ioInj = (id, wires) => ({ id, type: "inject", z: "tab1", payload: "", payloadType: "date", wires: [wires] });
+
+test("INVALID_INPUT reaches Catch with the original msg", portable, async () => {
+  await nr.deploy([
+    ioTab,
+    ioCfg(),
+    ioInj("i2", ["f3"]),
+    ioFn("f3", 'msg.payload = [1, 2];\nmsg.keep = "me";\nreturn msg;', ["get2"]),
+    ioSvc("get2", "get", []),
+    { id: "c1", type: "catch", z: "tab1", scope: null, wires: [["d2"]] },
+    ioDbg("d2"),
+    ioInj("i2b", ["st"]),
+    ioFn("st", 'node.status({ fill: "blue", shape: "dot", text: "same" });\nreturn msg;', ["d2b"]),
+    ioDbg("d2b"),
+  ]);
+  const seen = nr.waitForDebug((d) => d.id === "d2");
+  await nr.inject("i2");
+  const { msg } = await seen;
+  assert.equal(msg.error.code, "INVALID_INPUT");
+  assert.equal(msg.error.source.id, "get2");
+  assert.deepEqual(msg.payload, [1, 2]);
+  assert.equal(msg.keep, "me");
+
+  // Test kit regression: the same status of the same node twice. Node-RED retains the first and replays it to a new
+  // subscription; the first waiter on "st" must wait for the second, not resolve on that replay. The status comes
+  // before the debug message of the same input, and a later debug message (d2) after any replay on the same websocket.
+  const first = nr.waitForDebug((d) => d.id === "d2b");
+  await nr.inject("i2b");
+  await first;
+  assert.equal(nr.statusLog.get("st")?.text, "same");
+  let secondSent = false;
+  let early = false;
+  const again = (async () => {
+    const s = await nr.waitForStatus("st", (s) => s.text === "same");
+    early = !secondSent;
+    return s;
+  })();
+  const marker = nr.waitForDebug((d) => d.id === "d2");
+  await nr.inject("i2");
+  await marker;
+  secondSent = true;
+  await nr.inject("i2b");
+  assert.equal((await again).text, "same");
+  assert.equal(early, false, "waitForStatus resolved on the retained status");
+});
+
+test(
+  "Catch gets msg.error.code and msg.error.cause.$metadata (missing table); status set, then cleared",
+  portable,
+  async () => {
+    const missing = t.name("missing"); // never created
+    const key = (id, name) =>
+      `msg.payload = { Key: { id: "a" }, TableName: "${name}", ConsistentRead: true };\nreturn msg;`;
+    await nr.deploy([
+      ioTab,
+      ioCfg(),
+      ioInj("i3", ["f4"]),
+      ioInj("i4", ["f5"]),
+      ioFn("f4", key("a", missing), ["get3"]),
+      ioFn("f5", key("a", tbl), ["get3"]),
+      ioSvc("get3", "get", ["d3"], { table: "" }),
+      { id: "c2", type: "catch", z: "tab1", scope: null, wires: [["chg1"]] },
+      {
+        id: "chg1",
+        type: "change",
+        z: "tab1",
+        rules: [
+          { t: "set", p: "code", pt: "msg", to: "error.code", tot: "msg" },
+          { t: "set", p: "http", pt: "msg", to: "error.cause.$metadata.httpStatusCode", tot: "msg" },
+          { t: "set", p: "causeName", pt: "msg", to: "error.cause.name", tot: "msg" },
+        ],
+        wires: [["d3e"]],
+      },
+      ioDbg("d3e"),
+      ioDbg("d3"),
+    ]);
+    const failed = nr.waitForStatus("get3", (s) => s.text === "ResourceNotFoundException");
+    const caught = nr.waitForDebug((d) => d.id === "d3e");
+    await nr.inject("i3");
+    const { msg } = await caught;
+    assert.deepEqual(
+      [msg.code, msg.http, msg.causeName],
+      ["ResourceNotFoundException", 400, "ResourceNotFoundException"],
+    );
+    assert.equal(msg.payload.TableName, missing);
+    assert.deepEqual(await failed, { fill: "red", shape: "ring", text: "ResourceNotFoundException" });
+
+    const cleared = nr.waitForStatus("get3", (s) => !s.text);
+    const ok = nr.waitForDebug((d) => d.id === "d3");
+    await nr.inject("i4");
+    await ok;
+    await cleared;
   },
 );

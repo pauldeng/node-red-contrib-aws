@@ -3,6 +3,8 @@
 // Editor helpers: readiness by real state, programmatic dialog opening (no canvas double-click race),
 // tray animation settled, config-node tray ids, overflow measurement, both themes, deploy from the editor.
 const { expect } = require("@playwright/test");
+const path = require("node:path");
+const { checkService } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { skipReason } = require("../helpers/aws-target");
 
 const THEMES = ["light", "dark"];
@@ -117,12 +119,42 @@ const nodeState = (page, id) =>
     };
   }, id);
 
-// Click Deploy and wait until the runtime has restarted the flows and the editor has no pending change.
+// Run `action` (the gesture) and wait for the editor event (RED.events) that it causes. The listener is armed in the page
+// first; the page reports the event as a console message (a Playwright event). Both waits are awaited together, so a
+// failed action leaves no unobserved wait behind.
+async function onEditorEvent(page, name, action) {
+  const text = `e2e-editor-event:${name}`;
+  const fired = page.waitForEvent("console", { predicate: (m) => m.text() === text });
+  await page.evaluate(
+    ([name, text]) => {
+      const on = () => {
+        RED.events.off(name, on);
+        console.debug(text);
+      };
+      RED.events.on(name, on);
+    },
+    [name, text],
+  );
+  await Promise.all([fired, action()]);
+}
+
+// Click Deploy and wait until the runtime has restarted the flows and the editor has finished the deploy (it emits
+// "deploy" after it has cleared the dirty flag and redrawn).
 async function deployFromEditor(page, nr) {
   const after = nr.lines.length;
-  await page.locator("#red-ui-header-button-deploy").click();
-  await nr.waitForLog(/Started (flows|modified flows|modified nodes)/, { after });
-  await page.waitForFunction(() => !RED.nodes.dirty());
+  await onEditorEvent(page, "deploy", async () => {
+    await page.locator("#red-ui-header-button-deploy").click();
+    await nr.waitForLog(/Started (flows|modified flows|modified nodes)/, { after });
+  });
+  expect(await page.evaluate(() => RED.nodes.dirty()), "no pending change after the deploy").toBe(false);
+}
+// The Operation select of the open dialog offers exactly the operations of the runtime part (spec.operations): an
+// extra, missing or misspelled editor operation fails. `pkg` is the folder under packages/, `type` the node type.
+async function expectOperations(page, pkg, type) {
+  const base = path.join(__dirname, "../../packages", pkg, "nodes", type);
+  const { spec } = checkService({ nodeFile: `${base}.js`, htmlFile: `${base}.html` });
+  const options = await page.locator("#node-input-operation option").evaluateAll((os) => os.map((o) => o.value));
+  expect(options.toSorted(), "editor operations = runtime operations").toEqual(Object.keys(spec.operations).toSorted());
 }
 // The persisted flow as the admin API returns it.
 const savedFlow = async (nr, id) => (await nr.api("GET", "/flows")).find((n) => n.id === id);
@@ -384,6 +416,8 @@ module.exports = {
   hasError,
   noError,
   nodeState,
+  onEditorEvent,
+  expectOperations,
   deployFromEditor,
   savedFlow,
   expectRows,

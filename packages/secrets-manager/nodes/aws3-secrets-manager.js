@@ -25,7 +25,17 @@ function sanitize(err, operation) {
   const safe = new Error(`${operation} failed`);
   if (typeof err?.name === "string") safe.name = err.name;
   const inner = err?.name === "AggregateError" && Array.isArray(err.errors) ? err.errors : [];
-  safe.code = [err, ...inner].map((e) => e?.code).find((c) => typeof c === "string" && c !== "");
+  for (let i = -1; i < inner.length; i++) {
+    try {
+      const code = (i < 0 ? err : inner[i])?.code; // one element at a time: a getter on a later slot is not read
+      if (typeof code === "string" && code !== "") {
+        safe.code = code;
+        break;
+      }
+    } catch {
+      // skip a candidate whose getter throws
+    }
+  }
   if (err?.$metadata) {
     const { httpStatusCode, requestId } = err.$metadata;
     safe.$metadata = { httpStatusCode, requestId };
@@ -89,3 +99,4 @@ module.exports = function (RED) {
 // For the unit tests only.
 module.exports.extractValue = extractValue;
 module.exports.validateConfig = validateConfig;
+module.exports.sanitize = sanitize;

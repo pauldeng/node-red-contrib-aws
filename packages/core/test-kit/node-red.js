@@ -1,7 +1,8 @@
 "use strict";
 // Test kit: part of the public API of @pauldeng/node-red-contrib-aws (subpath "./test-kit").
 // Real Node-RED child with temporary storage and an OS-assigned port (no probe/bind race).
-// Register comms waiters BEFORE deploy/inject; they do not replay prior debug messages. `debugLog` keeps them all, in order.
+// Register comms waiters BEFORE deploy/inject; they see only later messages, never a replay of an earlier debug message
+// or status (one status/# subscription, made at start). `debugLog` keeps every debug message; `statusLog` the last status.
 // `packageDir`: the root of the package under test. Node-RED loads it through the nodesDir setting, with its icons and
 // examples, although it is not in node_modules. Node-RED loads the core package from the node_modules of the project.
 // `redJs` and `userDir` (a directory that the caller owns, with packages installed in it) are for a clean install. stop() keeps that userDir.
@@ -62,19 +63,22 @@ async function startNodeRed({
       if (!givenUserDir) await rm(userDir, { recursive: true, force: true });
     })());
 
+  // Each waiter has its own EventTarget; its "settled" event carries { value } or { error }. The timeout is the deadline.
   const wait = async (set, match, ms, description) => {
-    const result = Promise.withResolvers();
-    const waiter = { match, resolve: result.resolve, reject: result.reject };
+    const events = new EventTarget();
+    const settle = (detail) => events.dispatchEvent(new CustomEvent("settled", { detail }));
+    const waiter = { match, resolve: (value) => settle({ value }), reject: (error) => settle({ error }) };
     set.add(waiter);
-    const timer = setTimeout(
-      () =>
-        result.reject(new Error(`timed out waiting for ${description}; last logs:\n${lines.slice(-10).join("\n")}`)),
-      ms,
-    ); // deadline, cleared on every settle path
     try {
-      return await result.promise;
+      const [{ detail }] = await once(events, "settled", { signal: AbortSignal.timeout(ms) });
+      if (detail.error) throw detail.error;
+      return detail.value;
+    } catch (err) {
+      if (err.name !== "AbortError") throw err;
+      throw new Error(`timed out waiting for ${description}; last logs:\n${lines.slice(-10).join("\n")}`, {
+        cause: err,
+      });
     } finally {
-      clearTimeout(timer);
       set.delete(waiter);
     }
   };
@@ -160,7 +164,7 @@ async function startNodeRed({
     ws.addEventListener("message", (ev) => {
       for (const { topic, data } of JSON.parse(ev.data)) {
         if (topic === "debug") debugLog.push(decode(data));
-        if (topic.startsWith("status/")) statusLog.set(topic.slice(7), data); // the last status of each subscribed node
+        if (topic.startsWith("status/")) statusLog.set(topic.slice(7), data); // the last status of each node
         for (const w of commsWaiters) if (w.match(topic, data)) w.resolve(data);
       }
     });
@@ -171,16 +175,15 @@ async function startNodeRed({
         ws.send(JSON.stringify({ subscribe: topic }));
       }
     };
-    subscribe("debug");
-    subscribe("status/#"); // before any deploy: no subscribe-versus-deploy race; fills statusLog for every node
+    // No subscribe: Node-RED sends every topic to every client, and a subscribe only replays retained messages (an old
+    // status would then look like a new one).
     const waitForDebug = async (predicate = () => true, ms = timeoutMs) =>
       decode(
         await wait(commsWaiters, (topic, data) => topic === "debug" && predicate(decode(data)), ms, "debug message"),
       );
-    const waitForStatus = (id, predicate = () => true, ms = timeoutMs) => {
-      subscribe(`status/${id}`);
-      return wait(commsWaiters, (topic, data) => topic === `status/${id}` && predicate(data), ms, `status of ${id}`);
-    };
+    // No per-id subscribe: Node-RED replays the retained status on subscribe, so a waiter would see the previous one.
+    const waitForStatus = (id, predicate = () => true, ms = timeoutMs) =>
+      wait(commsWaiters, (topic, data) => topic === `status/${id}` && predicate(data), ms, `status of ${id}`);
     return {
       port,
       base,

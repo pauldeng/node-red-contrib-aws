@@ -125,7 +125,7 @@ class Cmd {
   }
 }
 let behaviour = async (command) => ({ $metadata: { httpStatusCode: 200 }, echoed: command.input });
-const cfgNode = { client: () => ({ send: (command) => behaviour(command) }) };
+const cfgNode = { type: "aws3-config", client: () => ({ send: (command) => behaviour(command) }) };
 const spec = {
   type: "aws3-test",
   client: class {},
@@ -354,4 +354,17 @@ test("status: only on a code change, cleared by the first success; a latched err
   assert.deepEqual(latched.statuses, [{ fill: "red", shape: "ring", text: "NO_CONFIG" }]);
   for (let i = 0; i < 2; i++) assert.equal((await send(latched, { payload: {} })).err.code, "NO_CONFIG");
   assert.equal(latched.statuses.length, 1);
+});
+
+test("toAwsNodeError: the first inner code of an AggregateError wins; later ones are not read", () => {
+  let reads = 0;
+  const later = Object.defineProperty(new Error("c"), "code", { get: () => (reads++, "LATER") });
+  const throwing = Object.defineProperty(new Error("t"), "code", {
+    get() {
+      throw new Error("getter");
+    },
+  });
+  const first = Object.assign(new Error("b"), { code: "FIRST" });
+  assert.equal(toAwsNodeError(new AggregateError([throwing, new Error("a"), first, later], "all")).code, "FIRST");
+  assert.equal(reads, 0);
 });

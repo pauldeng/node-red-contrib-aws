@@ -1,6 +1,6 @@
 "use strict";
 // aws3-config: region, endpoint and credentials; owns the SDK clients until close.
-const { AwsNodeError } = require("../lib/errors");
+const { AwsNodeError, ignoreRejection } = require("../lib/errors");
 const { resolveSettings } = require("../lib/validate");
 const { clientConfig } = require("../lib/client-config");
 const registerTestRoute = require("../lib/test-connection");
@@ -8,7 +8,7 @@ const registerTestRoute = require("../lib/test-connection");
 module.exports = function (RED) {
   function Aws3ConfigNode(config) {
     RED.nodes.createNode(this, config);
-    const slot = () => ({ raw: new Map(), wrapped: new Map() }); // client class -> client, node type -> wrapped client
+    const slot = () => ({ raw: new Map(), wrapped: new Map() }); // client class or wrapping node type -> client, node type -> wrapped client
     const shared = slot();
     const own = new Map(); // service node id -> slot, for a node with its own credentials
     let resolved, settings;
@@ -29,16 +29,25 @@ module.exports = function (RED) {
         throw new TypeError("client: nodeId must be a non-empty string");
       }
       const { raw, wrapped } = mine ? (own.get(mine.nodeId) ?? own.set(mine.nodeId, slot()).get(mine.nodeId)) : shared;
-      if (!raw.has(spec.client)) {
+      // A wrapper can change its raw client (DynamoDBDocumentClient.from writes raw.config): one raw client per wrapping type.
+      const key = spec.wrapClient ? spec.type : spec.client;
+      if (!raw.has(key)) {
         const clientSettings = mine
           ? clientConfig({ ...resolved, profile: mine.profile, credentials: mine.credentials })
           : settings;
-        raw.set(spec.client, new spec.client(clientSettings));
+        raw.set(key, new spec.client(clientSettings));
         this.debug(`AWS client created: ${spec.client.name}`);
       }
-      const client = raw.get(spec.client);
+      const client = raw.get(key);
       if (!spec.wrapClient) return client;
-      if (!wrapped.has(spec.type)) wrapped.set(spec.type, spec.wrapClient(client));
+      if (!wrapped.has(spec.type)) {
+        const w = spec.wrapClient(client);
+        if (typeof w?.then === "function") {
+          ignoreRejection(w);
+          throw new AwsNodeError("INVALID_CONFIG", "wrapClient must be synchronous");
+        }
+        wrapped.set(spec.type, w);
+      }
       return wrapped.get(spec.type);
     };
 
@@ -50,8 +59,8 @@ module.exports = function (RED) {
         try {
           client.destroy();
           this.debug(`AWS client destroyed: ${client.constructor.name}`);
-        } catch (err) {
-          this.warn(`AWS client destroy failed: ${err?.name ?? "Error"}`); // one failure must not leak the others
+        } catch {
+          this.warn("AWS client destroy failed"); // one failure must not leak the others
         }
       }
     };
