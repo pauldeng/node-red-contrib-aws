@@ -43,9 +43,9 @@ If an operation fails, the Error Debug node shows `msg.error.code`.
 
 The `aws3-config` node has three credential modes:
 
-- **Default provider chain:** The node reads the credentials in the same way as the AWS SDK. The sources are environment variables, the SSO token cache, a web identity token, `~/.aws/credentials`, `~/.aws/config`, and an ECS or EC2 role. Set `AWS_PROFILE` to select a profile. This mode is the default.
-- **Named profile:** You enter the name of a profile. The node reads this profile from `~/.aws/credentials` and `~/.aws/config`.
-- **Access keys:** You enter an access key ID, a secret key, and an optional session token. Node-RED stores them as credentials.
+- **Default chain (env, ~/.aws, SSO, IAM role):** The node reads the credentials in the same way as the AWS SDK. The sources are environment variables, the SSO token cache, a web identity token, `~/.aws/credentials`, `~/.aws/config`, and an ECS or EC2 role. Set `AWS_PROFILE` to select a profile. This mode is the default.
+- **Named profile (~/.aws):** You enter the name of a profile. The node reads this profile from `~/.aws/credentials` and `~/.aws/config`.
+- **Access keys (stored in Node-RED):** You enter an access key ID, a secret key, and an optional session token. Node-RED stores them as credentials.
 
 In each mode, you can enter a Role ARN. The node then uses the credentials of the mode to assume this role. The External ID and the Session name are optional.
 

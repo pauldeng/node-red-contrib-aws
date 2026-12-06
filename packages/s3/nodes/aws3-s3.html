@@ -284,10 +284,10 @@
   </div>
   <div class="form-row">
     <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
-    <select id="node-input-credSource">
+    <select id="node-input-credSource" style="width: 70%">
       <option value="config">From the AWS node</option>
-      <option value="profile">Named profile</option>
-      <option value="keys">Access keys</option>
+      <option value="profile">Named profile (~/.aws)</option>
+      <option value="keys">Access keys (stored in Node-RED)</option>
     </select>
   </div>
   <div class="form-row aws3-s3-profile">
@@ -352,8 +352,8 @@
   : Write to (msg property) : The message property that receives the result. The default is `payload`.
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`.
-  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile` and `Access keys` give this node its own credentials. The region and the endpoint of the AWS configuration node still apply.
-  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile` and `Access keys`.
+  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile (~/.aws)` and `Access keys (stored in Node-RED)` give this node its own credentials. The region and the endpoint of the AWS configuration node still apply.
+  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`.
 
   ### Errors
 

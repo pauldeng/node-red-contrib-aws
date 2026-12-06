@@ -111,7 +111,7 @@ If a flow worked before you updated, the limits can be the cause. Before, a node
 
 - The endpoint does not answer. The endpoint can be wrong, or a firewall can block it.
 - The operation is slow, for example a large scan.
-- Credential lookup is slow. The default provider chain can wait for a metadata service.
+- Credential lookup is slow. The default chain can wait for a metadata service.
 
 **Action:**
 
@@ -216,7 +216,7 @@ Restart Node-RED after each install and each removal of an `aws3-*` package.
 
 **Symptoms:** An AWS error (for example `AccessDeniedException`), a credential error from the SDK, or a `TIMEOUT` during credential lookup.
 
-**Actions for the default provider chain:**
+**Actions for the default chain:**
 
 1. Make sure that the Node-RED process has the credentials. Set the environment variables for this process, not only for your shell.
 2. For a profile, set `AWS_PROFILE` for the Node-RED process. Make sure that the Node-RED user can read `~/.aws/credentials` or `~/.aws/config`.
@@ -230,7 +230,7 @@ Restart Node-RED after each install and each removal of an `aws3-*` package.
 
 **Actions for one node with its own credentials:**
 
-1. Set the Credentials field of the service node to Named profile or Access keys. The default is the credentials of the `aws3-config` node.
+1. Set the Credentials field of the service node to Named profile (~/.aws) or Access keys (stored in Node-RED). The default is the credentials of the `aws3-config` node.
 2. The node still uses the region, the endpoint, the retry settings, and the role of the `aws3-config` node. A role of that node wraps the credentials of the service node.
 3. For a profile, the Node-RED user must read the profile files. For access keys, enter the access key ID and the secret key. A message cannot change the credentials.
 
@@ -244,7 +244,7 @@ The Region field is necessary. A wrong region gives `ResourceNotFoundException` 
 
 1. Leave the Endpoint field empty for public AWS.
 2. For LocalStack, enter its URL, for example `http://localhost:4566`.
-3. Set credentials with any non-empty values. For the default provider chain, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the Node-RED process.
+3. Set credentials with any non-empty values. For the default chain, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the Node-RED process.
 4. Make sure that the table or secret is in LocalStack. LocalStack data is separate from AWS data.
 
 The endpoint must not have a user name, a password, a query, or a fragment.

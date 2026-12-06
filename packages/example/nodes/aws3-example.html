@@ -263,10 +263,10 @@
   </div>
   <div class="form-row">
     <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
-    <select id="node-input-credSource">
+    <select id="node-input-credSource" style="width: 70%">
       <option value="config">From the AWS node</option>
-      <option value="profile">Named profile</option>
-      <option value="keys">Access keys</option>
+      <option value="profile">Named profile (~/.aws)</option>
+      <option value="keys">Access keys (stored in Node-RED)</option>
     </select>
   </div>
   <div class="form-row aws3-example-profile">
@@ -331,8 +331,8 @@
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
   : Override (boolean) : For getItem. Off (the default): the `ItemId` of a message must be the same as the Item field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the item. On: the value in the message wins. Not allowed for putItem, because it would let a message choose the store. The field shows for putItem only in a node that was saved with Override on (for example an imported flow). Turn it off. Until then putItem fails with `INVALID_CONFIG`.
-  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile` and `Access keys` give this node its own credentials. The region, the endpoint, the retry settings, and the role of the AWS configuration node still apply.
-  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile` and `Access keys`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
+  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile (~/.aws)` and `Access keys (stored in Node-RED)` give this node its own credentials. The region, the endpoint, the retry settings, and the role of the AWS configuration node still apply.
+  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
 
   ### Errors
 

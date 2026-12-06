@@ -179,6 +179,16 @@
     .aws3-config-form .form-row select {
       width: calc(100% - 130px);
     }
+    /* Node-RED sizes the tray to the natural width of the form. A long option must not widen it: the wrapper has no
+       natural width (a select ignores contain), and the select fills the wrapper. */
+    .aws3-config-form .aws3-config-fit {
+      display: inline-block;
+      width: calc(100% - 130px);
+      contain: inline-size;
+    }
+    .aws3-config-form .form-row .aws3-config-fit select {
+      width: 100%;
+    }
   </style>
   <div class="aws3-config-form">
     <div class="form-row">
@@ -195,11 +205,13 @@
     </div>
     <div class="form-row">
       <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
-      <select id="node-config-input-credMode">
-        <option value="chain">Default provider chain</option>
-        <option value="profile">Named profile</option>
-        <option value="keys">Access keys</option>
-      </select>
+      <div class="aws3-config-fit">
+        <select id="node-config-input-credMode">
+          <option value="chain">Default chain (env, ~/.aws, SSO, IAM role)</option>
+          <option value="profile">Named profile (~/.aws)</option>
+          <option value="keys">Access keys (stored in Node-RED)</option>
+        </select>
+      </div>
     </div>
     <div class="form-row aws3-config-profile">
       <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
@@ -256,16 +268,16 @@
 
   : Region (string) : AWS region, for example `us-east-1`.
   : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name, a password, a query, or a fragment in the URL. The endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust. Leave the field empty to use the public AWS endpoint.
-  : Credentials (string) : `Default provider chain`, `Named profile`, or `Access keys`.
-  : Profile (string) : The profile name for `Named profile`.
-  : Access key ID, Secret key, Session token (string) : Fields for `Access keys`. The access key ID and the secret key are necessary. You can leave the session token empty.
+  : Credentials (string) : `Default chain (env, ~/.aws, SSO, IAM role)`, `Named profile (~/.aws)`, or `Access keys (stored in Node-RED)`.
+  : Profile (string) : The profile name for `Named profile (~/.aws)`.
+  : Access key ID, Secret key, Session token (string) : Fields for `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. You can leave the session token empty.
   : Role ARN, External ID, Session name (string) : Optional. If you enter a role ARN, the node uses the credentials above to assume this role. The external ID and the session name are optional.
   : Max attempts (integer) : The number of times that the SDK tries a request, from 1 to 10. The default is 3.
   : Retry mode (string) : `Standard` (the default) or `Adaptive`.
 
   ### Details
 
-  #### Default provider chain
+  #### Default chain
 
   The node reads the credentials in the same way as the AWS SDK. The chain reads these sources:
 
