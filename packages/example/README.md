@@ -2,11 +2,12 @@
 
 This folder is a complete service package for `@pauldeng/node-red-contrib-aws`. It is a template. Copy it to make a service package for one AWS service. It is private. It is never published.
 
-The example does not call AWS. Its client `lib/example-client.js` is a stand-in with the shape of an AWS SDK v3 client. The node type is `aws3-example`. It has three operations:
+The example does not call AWS. Its client `lib/example-client.js` is a stand-in with the shape of an AWS SDK v3 client. The node type is `aws3-example`. It has four operations:
 
 - `echo`: returns the input. The input key `DelayMs` makes the call wait. The wait stops when the signal aborts.
 - `getItem`: reads one item. The node property `itemId` fills the input key `ItemId` (the resource lock).
-- `listItems`: reads all pages. It fails with `PAGE_LIMIT` after Max pages (1 to 100, default 10).
+- `putItem`: writes an item to a store. The store is a destination key: the node property `storeId` fills `StoreId`, it is required, and Override is never allowed for it.
+- `listItems`: with All pages off (the default), reads one page and returns its `NextToken`. With All pages on, reads each page. It fails with `PAGE_LIMIT` after Max pages (1 to 100, default 10).
 
 ## Documents
 
@@ -19,7 +20,7 @@ The example does not call AWS. Its client `lib/example-client.js` is a stand-in 
 ## Make a service package in 6 steps
 
 1. **Copy.** Copy this folder to a new, empty repository. The folder becomes the repository root. `.github/workflows/ci.yml` runs only at the root. `.gitignore` keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.
-2. **Rename and install.** Apply the rename map below. Remove `"private": true` from `package.json`. Run `npm install`. If the core package is not in the npm registry yet, install it from a tarball first (refer to "Install the core package" in the [guide](GUIDE.md)).
+2. **Rename and install.** Apply the rename map below. Remove `"private": true` from `package.json`. Delete `package-lock.json` (it keeps the old name). Run `npm install`. If the core package is not in the npm registry yet, install it from a tarball first (refer to "Install the core package" in the [guide](GUIDE.md)).
 3. **Replace the client.** Delete `lib/example-client.js` and its unit test `test/unit/example-client.test.js`. Add `@aws-sdk/client-<service>` with the exact version that the guide gives (refer to "SDK version management" in the [guide](GUIDE.md)). Import the client and the command classes from it. Write unit tests for your own helpers.
 4. **Map the operations.** In `nodes/aws3-<service>.js`, write one entry in `operations` for each AWS operation. Use `command` for one SDK call. Use `run` for pages or more calls. Add `fields` for each input key that names a resource. Lock each destination key (refer to "Destination keys" in the [guide](GUIDE.md)). Then write the same keys in the `OPERATIONS` table of `nodes/aws3-<service>.html`, the help text, the example flow, and the tests.
 5. **Search for the template names.** Run the search below. It must find nothing.
@@ -40,23 +41,23 @@ Rename these files. Keep the folder name `examples/` and the `examples/` entry o
 
 Replace these identifiers in the text of all files. Do not replace the word `example` everywhere: that also changes `examples/` and the words "for example".
 
-| Find                                                                                          | Replace with                                                                                        |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@pauldeng/node-red-contrib-aws-example`                                                      | `@<your-scope>/node-red-contrib-aws-<service>`, with your own npm scope                             |
-| `aws3-example` (type, file names, icon, row classes such as `aws3-example-itemId`)            | `aws3-<service>`, for example `aws3-sqs`                                                            |
-| `01-echo-and-get.json`                                                                        | `01-<first-operation>.json`                                                                         |
-| `"example"` and `"example "` in `paletteLabel` and `label` of the editor file                 | The short name of the service, for example `"sqs"`                                                  |
-| `Example` in the help, the example flow, and the tab label                                    | `<Service>`, for example `SQS`                                                                      |
-| `ExampleClient`, `EchoCommand`, `GetItemCommand`, `ListItemsCommand`, `../lib/example-client` | The client, the command classes, and the module of `@aws-sdk/client-<service>`                      |
-| `"private": true`                                                                             | Remove it                                                                                           |
-| `repository.url`, `bugs`, `homepage` in `package.json`                                        | The URLs of your repository                                                                         |
-| `repository.directory` in `package.json`                                                      | Remove it: your package is the root of its repository                                               |
-| `LICENSE`                                                                                     | Keep the existing copyright line and notice. Add a line `Copyright (c) <year> <your name>` under it |
+| Find                                                                                                            | Replace with                                                                                        |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `@pauldeng/node-red-contrib-aws-example`                                                                        | `@<your-scope>/node-red-contrib-aws-<service>`, with your own npm scope                             |
+| `aws3-example` (type, file names, icon, row classes such as `aws3-example-itemId`)                              | `aws3-<service>`, for example `aws3-sqs`                                                            |
+| `01-echo-and-get.json`                                                                                          | `01-<first-operation>.json`                                                                         |
+| `"example"` and `"example "` in `paletteLabel` and `label` of the editor file                                   | The short name of the service, for example `"sqs"`                                                  |
+| `Example` in the help, the example flow, and the tab label                                                      | `<Service>`, for example `SQS`                                                                      |
+| `ExampleClient`, `EchoCommand`, `GetItemCommand`, `ListItemsCommand`, `PutItemCommand`, `../lib/example-client` | The client, the command classes, and the module of `@aws-sdk/client-<service>`                      |
+| `"private": true`                                                                                               | Remove it                                                                                           |
+| `repository.url`, `bugs`, `homepage` in `package.json`                                                          | The URLs of your repository                                                                         |
+| `repository.directory` in `package.json`                                                                        | Remove it: your package is the root of its repository                                               |
+| `LICENSE`                                                                                                       | Keep the existing copyright line and notice. Add a line `Copyright (c) <year> <your name>` under it |
 
 The search of step 5 includes files that git does not track yet. `-s` hides the error for a folder that your package does not have, for example `lib`. It does not search the documents, so their text "for example" and the template names in this README do not match:
 
 ```
-grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
+grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|PutItemCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
 ```
 
 ## File map
@@ -68,7 +69,7 @@ grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01
 | `nodes/aws3-example.js`             | The runtime. It calls `registerService` with the operations.                                               |
 | `nodes/aws3-example.html`           | The editor part: the `OPERATIONS` table, the fields, the validators, and the help. From the core template. |
 | `examples/01-echo-and-get.json`     | The example flow. The Import menu of Node-RED shows it.                                                    |
-| `test/unit/`                        | Tests of pure logic: validators and helpers.                                                               |
+| `test/unit/`                        | Tests of pure logic: the helpers that the node file exports, and validators.                               |
 | `test/runtime/`                     | Tests in a real Node-RED with the test kit of the core package.                                            |
 | `test/e2e/`, `playwright.config.js` | Tests of the editor dialog in Chromium.                                                                    |
 | `.gitignore`                        | Keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.                |

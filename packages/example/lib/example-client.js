@@ -46,11 +46,18 @@ class ListItemsCommand {
     this.input = input;
   }
 }
+// Writes an item to the store that StoreId names (a destination key: the request goes to that store).
+class PutItemCommand {
+  constructor(input) {
+    this.input = input;
+  }
+}
 
 class ExampleClient {
   constructor(config = {}) {
     this.config = config; // an SDK client keeps its resolved config here too
     this.destroyed = false;
+    this.stores = new Map(); // StoreId -> Map of ItemId -> item
   }
 
   async send(command, { abortSignal } = {}) {
@@ -60,6 +67,7 @@ class ExampleClient {
     if (command instanceof EchoCommand) return this.echo(input, abortSignal);
     if (command instanceof GetItemCommand) return this.getItem(input);
     if (command instanceof ListItemsCommand) return this.listItems(input);
+    if (command instanceof PutItemCommand) return this.putItem(input);
     throw new TypeError("Unknown command");
   }
 
@@ -95,9 +103,19 @@ class ExampleClient {
     };
   }
 
+  // Count is the number of items in the store after the write.
+  putItem({ StoreId, Item }) {
+    if (typeof StoreId !== "string" || StoreId === "") throw invalid("StoreId is required");
+    if (typeof Item?.ItemId !== "string" || Item.ItemId === "") throw invalid("Item.ItemId is required");
+    if (!this.stores.has(StoreId)) this.stores.set(StoreId, new Map());
+    const store = this.stores.get(StoreId);
+    store.set(Item.ItemId, Item);
+    return { StoreId, ItemId: Item.ItemId, Count: store.size, $metadata: metadata(200) };
+  }
+
   destroy() {
     this.destroyed = true;
   }
 }
 
-module.exports = { ExampleClient, EchoCommand, GetItemCommand, ListItemsCommand, PAGE_SIZE, ITEMS };
+module.exports = { ExampleClient, EchoCommand, GetItemCommand, ListItemsCommand, PutItemCommand, PAGE_SIZE, ITEMS };

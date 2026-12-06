@@ -8,6 +8,7 @@ const {
   EchoCommand,
   GetItemCommand,
   ListItemsCommand,
+  PutItemCommand,
   PAGE_SIZE,
   ITEMS,
 } = require("../../lib/example-client");
@@ -38,6 +39,9 @@ test("input errors are ValidationException", async () => {
   await assert.rejects(client.send(new EchoCommand({ DelayMs: -1 })), invalid);
   await assert.rejects(client.send(new EchoCommand({ DelayMs: 1.5 })), invalid);
   await assert.rejects(client.send(new GetItemCommand({})), invalid);
+  await assert.rejects(client.send(new PutItemCommand({ Item: { ItemId: "a" } })), invalid);
+  await assert.rejects(client.send(new PutItemCommand({ StoreId: "s" })), invalid);
+  await assert.rejects(client.send(new PutItemCommand({ StoreId: "s", Item: { ItemId: "" } })), invalid);
   for (const NextToken of ["abc", "-10", "25", "05", 10]) {
     await assert.rejects(client.send(new ListItemsCommand({ NextToken })), invalid, `NextToken ${NextToken}`);
   }
@@ -48,6 +52,16 @@ test("an unknown item is ItemNotFoundException", async () => {
     new ExampleClient().send(new GetItemCommand({ ItemId: "nope" })),
     sdkError("ItemNotFoundException", 404),
   );
+});
+
+test("putItem keeps an item in the store that StoreId names", async () => {
+  const client = new ExampleClient();
+  const put = (StoreId, ItemId) => client.send(new PutItemCommand({ StoreId, Item: { ItemId } }));
+  assert.equal((await put("a", "x")).Count, 1);
+  assert.equal((await put("a", "x")).Count, 1); // the same ItemId replaces the item
+  assert.equal((await put("a", "y")).Count, 2);
+  const other = await put("b", "x"); // each store has its own items
+  assert.deepEqual([other.StoreId, other.ItemId, other.Count], ["b", "x", 1]);
 });
 
 test("pages of PAGE_SIZE items, linked by NextToken", async () => {

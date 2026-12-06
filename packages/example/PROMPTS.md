@@ -4,21 +4,36 @@ Copy a prompt, replace the text in `<angle brackets>`, and give it to your AI as
 
 ## 1. Start a service package
 
+File paths in these prompts are relative to the package folder.
+
 ```
 Make a Node-RED service package for <AWS service> from this template folder.
 Read README.md, AGENTS.md, GUIDE.md, CHECKLIST.md, and SECURITY.md first. Follow AGENTS.md step by step.
 
-- SDK package: @aws-sdk/client-<service>, with the exact version that GUIDE.md "SDK version management" gives.
-- Package name: @<your-scope>/node-red-contrib-aws-<service>. Repository: <URL>.
+Before you write code, ask me for each owner decision of AGENTS.md "Ask first". Where I give no answer, use the
+recommended default and list it. Here are my answers (leave a line empty to take the default):
+
+- SDK version: <match core (default) | a newer exact version | a caret range>
+- Package name: @<your-scope>/node-red-contrib-aws-<service>. Repository: <URL>. License: <license>. Copyright holder: <name>.
 - Operations: <operation>: command | run, <operation>: command | run, ...
 - Resource keys (fields): <node property> -> <InputKey>, ...
 - Destination keys (locked, no Override): <InputKey>, ... (for example a queue URL, an ARN, or a bucket)
+- Override offered: <yes | no>
+- Output: <raw response (default) | simplified value: <options>>
+- Paging: <one page by default; All pages with Max pages default <n> and limit <n>>
+- Size limits: <default, maximum, error code>
+- Own error codes: <codes>. Errors with secret data (need a sanitizer): <operations>
 - Own node properties and ranges: <name: range>, ...
+- Test target: <LocalStack (default) | real AWS with this IAM policy: <policy>>. CI gets the LocalStack secret: <yes | no>
 - Core package: <from the npm registry | from the tarball /path/to/pauldeng-node-red-contrib-aws-<version>.tgz>
+- Icon: <source and license>
+- Release: <do not publish (default) | publish, provenance <yes | no>, publisher <who>>
+
+If one of my answers conflicts with a rule of the documents, stop and ask me. Do not change my choice silently.
 
 Rules: async/await only (no .then/.catch, new Promise, Promise.resolve, Promise.withResolvers). Tests wait for
 events, never for a fixed time. Never print the environment or the value of LOCALSTACK_AUTH_TOKEN or an AWS key.
-Do not use real AWS. Do not commit, push, or publish.
+Do not use real AWS unless I chose it. Do not commit, push, or publish.
 
 Write the runtime tests against LocalStack (GUIDE.md "Run tests against LocalStack"). Run every command of
 AGENTS.md "Verify" and report each one as passed, failed, or not run. List each decision that you made without me.

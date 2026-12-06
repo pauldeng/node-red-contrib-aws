@@ -12,7 +12,7 @@ This file lists the security rules for a service package. When you copy the temp
 ## Errors, logs, and status
 
 - Never put a secret, a credential, an endpoint, or response text in `node.log`, `node.warn`, `node.error`, a node status, or the message of an `AwsNodeError`. Core sends the error to a Catch node in `msg.error`.
-- An SDK error can quote the response body or the request. If an operation reads or writes secret data, catch the error of the SDK call. Throw a new error that has only the safe fields: `name`, `code`, and `$metadata.httpStatusCode` and `$metadata.requestId`. Do not keep `cause`. The function `sanitize` in [aws3-secrets-manager.js](https://github.com/pauldeng/node-red-contrib-aws/blob/main/packages/secrets-manager/nodes/aws3-secrets-manager.js) is the reference. Test it with unit tests.
+- An SDK error can quote the response body or the request. Only an operation whose errors can hold secret data or response content needs a sanitizer. Do not wrap every operation. If an operation reads or writes secret data, catch the error of the SDK call. Throw a new error that has only the safe fields: `name`, `code`, and `$metadata.httpStatusCode` and `$metadata.requestId`. Do not keep `cause`. The function `sanitize` in [aws3-secrets-manager.js](https://github.com/pauldeng/node-red-contrib-aws/blob/main/packages/secrets-manager/nodes/aws3-secrets-manager.js) is the reference. Test it with unit tests.
 - A parse error of response data must have a fixed message. Do not put the parser text in it.
 
 ## Input

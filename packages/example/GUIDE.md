@@ -32,6 +32,10 @@ Start from `package.json` of the example. Remove `"private": true`. Then obey th
 - Set the `node-red` keyword. Set `node-red.version` to `>=5.0.0` and `node-red.nodes` to the entry files. Set `engines.node` to `>=24`.
 - Set `repository`, `bugs`, and `homepage` to your repository. Npm provenance needs `repository`.
 
+## Rename
+
+After the rename, delete `package-lock.json` and run `npm install`. The lockfile keeps the old package name.
+
 ## Install the core package
 
 The core package is a peer and a dev dependency. When the core package is in the npm registry, `npm install` installs it.
@@ -81,7 +85,7 @@ Run `npm ls @pauldeng/node-red-contrib-aws` in a user directory with your packag
 
 ## The runtime: registerService
 
-The working reference is `nodes/aws3-example.js`. It shows a `command` operation (`echo`), a `command` operation with a resource field (`getItem`), and a `run` operation that reads pages with the signal (`listItems`). The module is CommonJS.
+The working reference is `nodes/aws3-example.js`. It shows a `command` operation (`echo`), a `command` operation with a resource field and Override allowed (`getItem`), a `command` operation with a locked destination key (`putItem`), and a `run` operation that reads one page or all pages with the signal (`listItems`). It exports its pure helpers (`allPagesOf`, `maxPagesOf`, `requireStore`) and the `run` function (`listItems`), so that unit tests call them without private access. The module is CommonJS.
 
 ### The spec
 
@@ -123,7 +127,7 @@ Each operation has exactly one of `command` or `run`.
 
 `run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is the output property (`msg.payload` by default) as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background. The `listItems` operation of the example shows the pattern.
 
-Some responses have a stream, for example `Body` of the S3 `GetObject`. `normalize` does not read streams, and a stream cannot go into a message. Use `run` and read the stream to the end before you return. The whole body goes into memory, so set a size limit: a large object can stop the Node-RED process. The bucket is a destination key, so `validate` locks it (refer to "Destination keys"):
+Some responses have a stream, for example `Body` of the S3 `GetObject`. `normalize` does not read streams, and a stream cannot go into a message. Use `run` and read the stream to the end before you return. The whole body goes into memory, so set a size limit: a large object can stop the Node-RED process. A size limit must apply before the data is in memory: check the size that the response gives, and when the size is unknown, refuse, or count the bytes while you read and stop at the limit. The bucket is a destination key, so `validate` locks it (refer to "Destination keys"):
 
 ```js
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -152,6 +156,7 @@ The `input` is a copy of the input property (`msg.payload` by default). If it is
 Each operation can also have these keys:
 
 - `fields`: an object that maps a node property to an input key, for example `{ itemId: "ItemId" }` in the example. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. A node property that is set and is not a string gives `INVALID_CONFIG` at start, so the editor validator of this property must accept only a string (or an unset value). If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation. Make a field for each input key that names a resource (a table, a secret, a queue name). A key that chooses where the request goes needs more: refer to "Destination keys".
+- A boolean option of your own (for example `allPages`) is `true`, `false`, or absent at runtime. Absent means `false`. Anything else, also the string `"true"`, is `INVALID_CONFIG`. An imported flow can hold any value, and Node-RED shows any non-empty string as checked. Copy `allPagesOf` from the example. Validate a dependent option (Max pages) only when the boolean is on, and show its row only then.
 - `validate(config)`: synchronous. It runs one time when the node starts. If it returns a promise, the node latches `INVALID_CONFIG`. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values. The example validates `maxPages` with `parseNumber`.
 
 ### Destination keys
@@ -161,7 +166,7 @@ Some input keys choose where a request goes. Examples are the SQS `QueueUrl`, an
 - Lock it with `fields`, and require the node property. In `validate`, throw `INVALID_CONFIG` when the property is not a non-empty string, and when `allowOverride` is `true`. Then an empty property or Override cannot let a message choose the destination. Do it in `validate`, because an imported flow skips the editor. In the editor, hide the Override row for the operation.
 - If the node cannot have a property for the key, reject the key in `run`: throw `INVALID_INPUT` when the input has the key.
 
-`allowOverride` is one switch for all the fields of the node. When an operation locks a destination, Override is off for that node, also for its other fields. A flow with `allowOverride: true` then fails at start with `INVALID_CONFIG`, and the user must clear Override. If the Override row is hidden, the user cannot clear it in the editor: show the row when the saved value is `true`, or tell the user in the help to edit the flow JSON. If each `fields` key of the node is a destination key, hide the Override row for all operations, and keep `allowOverride` in `defaults` with the default `false`. A key that names a resource and does not choose a destination (for example the S3 `Key` in a locked bucket) stays a normal field.
+`allowOverride` is one switch for all the fields of the node. When an operation locks a destination, Override is off for that node, also for its other fields. A flow with `allowOverride: true` then fails at start with `INVALID_CONFIG`, and the user must clear Override. If the Override row is hidden, the user cannot clear it in the editor: show the row when Override is on (the saved value, or a box that the user ticked for another operation before a switch), or tell the user in the help to edit the flow JSON. If each `fields` key of the node is a destination key, hide the Override row for all operations, and keep `allowOverride` in `defaults` with the default `false`. A key that names a resource and does not choose a destination (for example the S3 `Key` in a locked bucket) stays a normal field. Under a locked destination, a message can give a resource key only when the node property of that key is empty. The `putItem` operation of the example is the pattern: `fields: { storeId: "StoreId" }` and `validate: requireStore`. In the editor, the validator of `allowOverride` rejects a saved `true` for that operation. The Override row shows for it only when Override is on, so the user can see and clear it. The `getItem` operation shows the plain resource field: Override is allowed.
 
 Never let Override apply to a destination key. Write a runtime test that proves that a message cannot change the destination: a message with another value fails, and the request goes only to the destination of the node. For SQS:
 
@@ -214,6 +219,7 @@ Start from `nodes/aws3-example.html`. It is the template `templates/service-node
 - Write the help text in the same file. List each operation, its input keys, and a link to the AWS API reference. Most links have the form `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`, but some services differ (S3: `https://docs.aws.amazon.com/AmazonS3/latest/API/API_<Operation>.html`). Open each link to make sure that it works. If an operation has no input key, write "Input: none". List the error codes.
 - Use the same rules in the editor and in the runtime. For `timeout`, the range is 1 to 900.
 - Keep the core properties of the template: `maxConcurrent`, `queueLimit`, `inProp`, `outProp`, `allowOverride` (only if an operation has `fields`), `credSource`, and `profile` in `defaults`, with their default values and the same validators. Declare the `credentials` `accessKeyId` (text), `secretAccessKey` (password), and `sessionToken` (password) next to `defaults`. Do not put them in `defaults`.
+- `allowOverride` is one switch for the whole node. When any operation has `fields`, keep the row `node-input-allowOverride` (it can be hidden), because `checkService` requires it.
 - Keep the rows of the template with these ids: `node-input-maxConcurrent`, `node-input-queueLimit`, `node-input-inProp`, `node-input-outProp`, `node-input-allowOverride` (the row has the class of the resource row, so that it shows with the resource), `node-input-credSource`, `node-input-profile`, `node-input-accessKeyId`, `node-input-secretAccessKey`, and `node-input-sessionToken`. Show the profile row only for `credSource` `profile`, and the three key rows only for `keys`. In `oneditprepare`, make the two property fields `typedInput({ types: ["msg"] })`.
 - Write the help for each field, as in the template. If a package has one core property, it must have all of them, because a half update is a mistake.
 - Check the dialog in the light theme and in a dark theme of Node-RED. Do not set fixed colors. The styles of Node-RED follow the theme.
@@ -244,7 +250,17 @@ Use a real Node-RED. Do not mock the core package. The test kit of the core pack
 | e2e     | `test/e2e`                  | The editor dialog, the validators, the help in a real editor | Playwright Chromium                              | `npm run test:e2e`      |
 | cover   | `test/unit`, `test/runtime` | The unit and the runtime tiers with coverage limits          | Same as runtime                                  | `npm run test:coverage` |
 
-The unit tests of a real package test the editor validators with `loadEditorDef` and a fake `$`, and the helpers that your node file exports (for example a sanitizer). The runtime tests test the operations.
+The unit tests of a real package test the editor validators with `loadEditorDef` and a fake `$`, and the helpers that your node file exports (for example a sanitizer). Export them like this: `module.exports.allPagesOf = allPagesOf;` after the `module.exports = function (RED) {...}` line. Do not reach into `registerService` or `ctor.spec` to test a `run` function: export it as a named function and call it with a fake client (refer to `test/unit/aws3-example.test.js`). The runtime tests test the operations.
+
+Prefer runtime tests against LocalStack. Use a unit test with a fake client only for a branch that the service cannot produce, and test it through the exported functions.
+
+What a test gets from the test kit:
+
+- `waitForDebug` returns the data that the Debug node sent to the editor, decoded: `{ id, z, path, topic, msg, format, ... }`. `msg` depends on the `complete` setting of the Debug node. With `complete: "payload"`, `msg` is the payload alone: an object or an array as a value (`format: "Object"`), and a string, a number, or a boolean as a string (`"hi"`, `"5"`, `"true"`), with `property: "payload"`. With `complete: "true"`, `msg` is the whole message as an object (`msg.payload`, `msg.topic`, `msg.error`), and there is no `property`. Use `complete: "true"` to check more than the payload, for example `msg.error.code`.
+- A Buffer reaches the test through the Debug node as `{ type: "Buffer", data: [...] }` with `complete: "true"` (with `complete: "payload"` it is a hex string and `format: "buffer[n]"`). To check a real Buffer, put a Function node before the Debug node (for example `msg.payload = Buffer.isBuffer(msg.payload)`), or compare `data`.
+- `deploy` replaces the whole flow. A later deploy removes the nodes of the earlier one. Put every node that a test needs in the flow of its deploy.
+- Build the flow after `startLocalStack` returns, because the endpoint is known only then.
+- Do not use a node type name as a node id when the node has no `x` and `y`. Node-RED takes a node without `x` and `y` for a config node, and a node `{ id: "catch", type: "catch" }` without a position logs "Circular config node dependency detected: catch" and does not start (the deploy itself succeeds). Give each flow node `x` and `y`, and an id that is not a type name.
 
 The runtime tests of the example use the stand-in client, so they need no AWS. A real package adds runtime tests against the AWS service:
 
@@ -324,6 +340,8 @@ Start Node-RED with the dummy keys of the LocalStack example. The test kit remov
 The e2e tests need Chromium one time: `npx playwright install chromium`. They have their own `playwright.config.js`. Look at the screenshots before you claim a visual result.
 
 ### Coverage targets
+
+Prefer runtime tests against LocalStack for coverage. A fake client in a unit test is for a branch that the service cannot produce.
 
 The `test:coverage` script of the example measures `nodes/` and `lib/`. It fails below 98 % lines, 96 % branches, and 98 % functions. Keep the limits of a real package at the measured values minus 2 points. Do not write a guard for a value that the SDK always gives (for example `Body` of a successful `GetObject`): the guard adds a branch that no test can reach. Cover each branch that the service can give, for example an empty list. The editor scripts in the HTML files are not in the report. The e2e tests gate them.
 

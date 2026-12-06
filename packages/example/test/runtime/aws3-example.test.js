@@ -34,9 +34,15 @@ const NODES = [
   node("get", { operation: "getItem", itemId: "item-01" }),
   node("get-any", { operation: "getItem", itemId: "" }),
   node("get-override", { operation: "getItem", itemId: "item-01", allowOverride: true }),
+  node("put", { operation: "putItem", storeId: "store-a" }),
+  node("put-none", { operation: "putItem", storeId: "" }),
+  node("put-override", { operation: "putItem", storeId: "store-a", allowOverride: true }),
   node("list", { operation: "listItems" }),
-  node("list-short", { operation: "listItems", maxPages: "2" }),
-  node("list-bad", { operation: "listItems", maxPages: "abc" }),
+  node("list-off", { operation: "listItems", allPages: false, maxPages: "abc" }),
+  node("list-all", { operation: "listItems", allPages: true }),
+  node("list-short", { operation: "listItems", allPages: true, maxPages: "2" }),
+  node("list-bad", { operation: "listItems", allPages: true, maxPages: "abc" }),
+  node("list-string", { operation: "listItems", allPages: "true" }),
   node("close-me", { operation: "echo", aws: CLOSE_CONFIG.id }),
 ];
 // One inject for each case: the topic names the case, and every message (result or error) keeps it.
@@ -48,9 +54,17 @@ const CASES = {
   getAny: ["get-any", { ItemId: "item-07" }],
   notObject: ["echo", [1, 2]],
   missing: ["get-any", { ItemId: "no-such-item" }],
+  put: ["put", { Item: { ItemId: "a" } }],
+  putOther: ["put", { StoreId: "store-b", Item: { ItemId: "a" } }],
+  putSame: ["put", { StoreId: "store-a", Item: { ItemId: "b" } }],
+  putNone: ["put-none", { StoreId: "store-b", Item: { ItemId: "a" } }],
+  putOverride: ["put-override", { Item: { ItemId: "a" } }],
   list: ["list", {}],
+  listOff: ["list-off", {}],
+  listAll: ["list-all", {}],
   listShort: ["list-short", {}],
   listBad: ["list-bad", {}],
+  listString: ["list-string", {}],
   slow: ["echo-slow", { DelayMs: 5000 }],
   close: ["close-me", { DelayMs: 30_000 }],
 };
@@ -80,10 +94,12 @@ before(async () => {
     packageDir: root,
     settings: { logging: { console: { level: "debug", metrics: false, audit: false } } },
   });
-  // The node with a bad maxPages shows its latched error when it starts: wait for it before the deploy.
-  const latched = nr.waitForStatus("list-bad", (s) => s.text === "INVALID_CONFIG");
+  // A node with a bad config shows its latched error when it starts: wait for each one before the deploy.
+  const latched = ["list-bad", "list-string", "put-none", "put-override"].map((id) =>
+    nr.waitForStatus(id, (s) => s.text === "INVALID_CONFIG"),
+  );
   await nr.deploy([...FLOW, ...EXAMPLE]);
-  await latched;
+  await Promise.all(latched);
 });
 after(() => nr?.stop());
 
@@ -107,7 +123,7 @@ test("the editor part and the runtime part agree", () => {
     htmlFile: path.join(root, "nodes/aws3-example.html"),
   });
   assert.equal(type, "aws3-example");
-  assert.deepEqual(Object.keys(spec.operations), ["echo", "getItem", "listItems"]);
+  assert.deepEqual(Object.keys(spec.operations), ["echo", "getItem", "putItem", "listItems"]);
 });
 
 test("echo returns the message without $metadata", async () => {
@@ -145,21 +161,55 @@ test("an SDK-shaped error reaches Catch with its name as msg.error.code", async 
   await failsWith("missing", "ItemNotFoundException");
 });
 
-test("listItems reads every page", async () => {
-  const { from, msg } = await run("list");
+test("putItem writes to the store of the node and gives the store back", async () => {
+  const { from, msg } = await run("put");
+  assert.equal(from, "ok");
+  // Count is the number of items in the store: the stand-in client keeps them, so a retry can make it larger.
+  assert.equal(msg.payload.StoreId, "store-a");
+  assert.equal(msg.payload.ItemId, "a");
+  assert.ok(msg.payload.Count >= 1);
+  assert.equal((await run("putSame")).msg.payload.StoreId, "store-a");
+});
+
+test("the destination lock: another StoreId than the node fails with INVALID_INPUT, with no way around it", async () => {
+  await failsWith("putOther", "INVALID_INPUT");
+});
+
+test("a putItem node without Store, or with Override on, is latched: INVALID_CONFIG", async () => {
+  // Without the property, a message could choose the store. With Override on, it could too.
+  assert.match((await failsWith("putNone", "INVALID_CONFIG")).error.message, /Store is required/);
+  assert.match((await failsWith("putOverride", "INVALID_CONFIG")).error.message, /Override is not allowed/);
+});
+
+test("listItems with All pages off (or absent) reads one page and gives its NextToken", async () => {
+  for (const topic of ["list", "listOff"]) {
+    const { from, msg } = await run(topic);
+    assert.equal(from, "ok", topic);
+    assert.equal(msg.payload.Items.length, 10);
+    assert.equal(msg.payload.NextToken, "10");
+  }
+});
+
+test("listItems with All pages on reads every page", async () => {
+  const { from, msg } = await run("listAll");
   assert.equal(from, "ok");
   assert.equal(msg.payload.Count, 25);
   assert.equal(msg.payload.Items.length, 25);
   assert.equal(msg.payload.Items.at(-1).ItemId, "item-25");
 });
 
-test("listItems stops at Max pages with PAGE_LIMIT", async () => {
+test("listItems with All pages on stops at Max pages with PAGE_LIMIT", async () => {
   await failsWith("listShort", "PAGE_LIMIT");
 });
 
-test("a bad Max pages is latched at startup: every message fails with INVALID_CONFIG", async () => {
+test("a bad Max pages with All pages on is latched at startup: INVALID_CONFIG", async () => {
   const msg = await failsWith("listBad", "INVALID_CONFIG");
   assert.match(msg.error.message, /maxPages must be an integer from 1 to 100/);
+});
+
+test("All pages that is not true, false, or absent is latched at startup: INVALID_CONFIG", async () => {
+  const msg = await failsWith("listString", "INVALID_CONFIG");
+  assert.match(msg.error.message, /allPages must be true or false/);
 });
 
 test("a call that is slower than the timeout fails with TIMEOUT", async () => {

@@ -2,10 +2,27 @@
   (function () {
     // The one table for the operation validator, the Operation select and the rows. Keys: the keys of spec.operations.
     // Values: the rows the operation shows. A row is a form-row with the class "aws3-example-<row>".
-    var OPERATIONS = { echo: [], getItem: ["item"], listItems: ["maxPages"] };
+    var OPERATIONS = {
+      echo: [],
+      getItem: ["item"],
+      putItem: ["store"],
+      listItems: ["allPages", "maxPages"],
+    };
     var ROWS = Array.from(new Set(Object.values(OPERATIONS).flat()));
     var known = function (op) {
       return typeof op === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, op);
+    };
+    var uses = function (op, row) {
+      return known(op) && OPERATIONS[op].indexOf(row) !== -1;
+    };
+    // The operation of the saved state, or of the open dialog (its controls can differ from "this" until the user saves).
+    var operationOf = function (node) {
+      return $("#node-input-operation").length ? $("#node-input-operation").val() : node.operation;
+    };
+    // The same for All pages: Max pages counts only when All pages is on.
+    var allPagesOn = function (node) {
+      var box = $("#node-input-allPages");
+      return box.length ? box.prop("checked") === true : node.allPages === true;
     };
     // The core properties (Read from ... Profile) have the same rules in every service editor. Keep them in step with
     // resolveServiceSettings in packages/core/lib/validate.js. Imported flows bypass these validators: core checks again.
@@ -48,23 +65,29 @@
           // the operation "fields" entry of getItem: { itemId: "ItemId" }
           value: "",
           validate: function (v) {
-            // Same rule as run.js: a set value must be a string. Only the operations that have the field are checked.
-            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
-            return (
-              !known(op) ||
-              OPERATIONS[op].indexOf("item") === -1 ||
-              v === undefined ||
-              v === null ||
-              typeof v === "string"
-            );
+            // Same rule as the runtime: a set value must be a string. Only the operations that have the field are checked.
+            return !uses(operationOf(this), "item") || v === undefined || v === null || typeof v === "string";
+          },
+        },
+        storeId: {
+          // the operation "fields" entry of putItem: { storeId: "StoreId" }, a destination key
+          value: "",
+          validate: function (v) {
+            // Same rule as requireStore in nodes/aws3-example.js: a store is required. A hidden row never blocks.
+            return !uses(operationOf(this), "store") || (typeof v === "string" && v !== "");
+          },
+        },
+        allPages: {
+          value: false,
+          validate: function (v) {
+            return v === undefined || typeof v === "boolean";
           },
         },
         maxPages: {
           value: 10,
           validate: function (v) {
-            // Same rule as parseNumber in nodes/aws3-example.js: an integer from 1 to 100. A hidden row never blocks.
-            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
-            return !known(op) || OPERATIONS[op].indexOf("maxPages") === -1 || integerIn(1, 100)(v);
+            // Same rule as maxPagesOf in nodes/aws3-example.js: an integer from 1 to 100. It counts only with All pages on.
+            return !uses(operationOf(this), "maxPages") || !allPagesOn(this) || integerIn(1, 100)(v);
           },
         },
         maxConcurrent: { value: 10, validate: integerIn(1, 1000) },
@@ -72,8 +95,11 @@
         inProp: { value: "payload", validate: msgPath },
         outProp: { value: "payload", validate: msgPath },
         allowOverride: {
+          // Override is never allowed with a store (requireStore). The row shows for it only when the saved value is true,
+          // so the user can see and clear it.
           value: false,
           validate: function (v) {
+            if (v === true) return !uses(operationOf(this), "store");
             return v === undefined || typeof v === "boolean";
           },
         },
@@ -117,6 +143,7 @@
       oneditprepare: function () {
         // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only true is on.
         $("#node-input-allowOverride").prop("checked", this.allowOverride === true);
+        $("#node-input-allPages").prop("checked", this.allPages === true);
         // An empty saved value means payload at runtime. Show it, then make the widgets.
         ["inProp", "outProp"].forEach(function (name) {
           if (this[name] === undefined || this[name] === null || this[name] === "")
@@ -140,13 +167,24 @@
         });
         // A missing or unknown saved value selects no option, so the open dialog shows the validator error.
         select.val(typeof this.operation === "string" ? this.operation : "");
+        var legacyOverride = this.allowOverride === true;
+        var allPages = $("#node-input-allPages");
         function update() {
           var op = select.val();
+          // Override: a row of the resource field (item). For a destination (store) it shows only when Override is
+          // on (saved, or ticked for another operation before the switch), so the user can see and clear it.
+          var overrideOn = legacyOverride || $("#node-input-allowOverride").prop("checked");
+          $(".aws3-example-override").toggle(uses(op, "item") || (overrideOn && uses(op, "store")));
           ROWS.forEach(function (row) {
-            $(".aws3-example-" + row).toggle(known(op) && OPERATIONS[op].indexOf(row) !== -1);
+            $(".aws3-example-" + row).toggle(uses(op, row) && (row !== "maxPages" || allPages.prop("checked")));
           });
         }
         select.on("change", update);
+        // Max pages shows with All pages on. Validate it again, because its rule depends on All pages.
+        allPages.on("change", function () {
+          update();
+          $("#node-input-maxPages").trigger("change");
+        });
         update();
       },
     });
@@ -165,6 +203,17 @@
   <div class="form-row aws3-example-item">
     <label for="node-input-itemId"><i class="fa fa-tag"></i> Item</label>
     <input type="text" id="node-input-itemId" placeholder="item ID, for example item-01" />
+  </div>
+  <div class="form-row aws3-example-store">
+    <label for="node-input-storeId"><i class="fa fa-database"></i> Store</label>
+    <input type="text" id="node-input-storeId" placeholder="store ID, for example store-a" />
+  </div>
+  <div class="form-row aws3-example-allPages">
+    <label for="node-input-allPages"><i class="fa fa-list"></i> All pages</label>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
+      <span>Read every page of the listing, not only the first one.</span>
+    </span>
   </div>
   <div class="form-row aws3-example-maxPages">
     <label for="node-input-maxPages"><i class="fa fa-files-o"></i> Max pages</label>
@@ -205,7 +254,7 @@
     />
     waiting (0–100000)
   </div>
-  <div class="form-row aws3-example-item">
+  <div class="form-row aws3-example-override">
     <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
     <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
       <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
@@ -266,29 +315,32 @@
 
   : echo : Returns `Message`. Input: `Message` (any value), `DelayMs` (optional integer from 0 to 60000: wait this many milliseconds first).
   : getItem : Returns one item in `Item`. Input: `ItemId`, or the Item field. An unknown item fails with `ItemNotFoundException`.
-  : listItems : Returns all items in `Items`, with `Count`. The node reads one page of 10 items for each call, up to Max pages. Input: `NextToken` (optional, to start at a later page).
+  : putItem : Writes one item to a store. Input: `StoreId` (the Store field, required), `Item` (an object with `ItemId`). Returns `StoreId`, `ItemId`, and `Count` (the items in the store).
+  : listItems : Lists items, 10 for each page. Input: `NextToken` (optional, to start at a later page). With All pages off, it reads one page and returns `Items` with the `NextToken` of the next page. With All pages on, it reads each page up to Max pages and returns all items in `Items`, with `Count`.
 
   A real service package links each operation to the AWS API reference, for example `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`.
 
   ### Settings
 
   : Item (string) : For getItem: the `ItemId` of the item. A message can set `ItemId` when the field is empty.
-  : Max pages (integer) : For listItems: the maximum number of pages, from 1 to 100 (default 10). If there are more pages, the message fails with `PAGE_LIMIT`.
+  : Store (string) : For putItem: the `StoreId` of the store. Required. A message cannot choose another store, because a store is a destination.
+  : All pages (boolean) : For listItems. Off (the default): the node reads one page. On: it reads every page, up to Max pages.
+  : Max pages (integer) : For listItems with All pages on: the maximum number of pages, from 1 to 100 (default 10). If there are more pages, the message fails with `PAGE_LIMIT`.
   : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
   : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
-  : Override (boolean) : Off (the default): the `ItemId` of a message must be the same as the Item field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the item. On: the value in the message wins.
+  : Override (boolean) : For getItem. Off (the default): the `ItemId` of a message must be the same as the Item field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the item. On: the value in the message wins. Not allowed for putItem, because it would let a message choose the store. The field shows for putItem only in a node that was saved with Override on (for example an imported flow). Turn it off. Until then putItem fails with `INVALID_CONFIG`.
   : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile` and `Access keys` give this node its own credentials. The region, the endpoint, the retry settings, and the role of the AWS configuration node still apply.
   : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile` and `Access keys`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
 
   ### Errors
 
   : NO_CONFIG : The node has no AWS configuration node.
-  : INVALID_CONFIG : The configuration of the node is not valid.
-  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another `ItemId` than the node and Override is off, or the node cannot write the result to the Write to property.
+  : INVALID_CONFIG : The configuration of the node is not valid, for example putItem with no Store or with Override on, or a Max pages out of range with All pages on.
+  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another `ItemId` or `StoreId` than the node (for `ItemId`, with Override off), or the node cannot write the result to the Write to property.
   : TIMEOUT : The operation was not complete before the time limit.
-  : PAGE_LIMIT : listItems found more pages than Max pages.
+  : PAGE_LIMIT : listItems with All pages on found more pages than Max pages.
   : ItemNotFoundException : getItem: the item does not exist.
   : ValidationException : The input is not valid, for example a getItem without `ItemId`.
   : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
