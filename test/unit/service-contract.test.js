@@ -8,6 +8,7 @@ const { checkService, loadEditorDef } = require("@pauldeng/node-red-contrib-aws/
 for (const [dir, name] of [
   ["dynamodb", "aws3-dynamodb"],
   ["secrets-manager", "aws3-secrets-manager"],
+  ["s3", "aws3-s3"],
 ]) {
   test(`${name}: checkService`, () => {
     const base = path.join(__dirname, "../../packages", dir, "nodes", name);

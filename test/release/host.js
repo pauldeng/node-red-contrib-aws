@@ -27,7 +27,7 @@ for (const [sig, code] of [
   });
 }
 
-const PACKAGES = { core: "core", dynamodb: "dynamodb", secrets: "secrets-manager" };
+const PACKAGES = { core: "core", dynamodb: "dynamodb", secrets: "secrets-manager", s3: "s3" };
 
 async function createHost() {
   const dir = await mkdtemp(path.join(os.tmpdir(), "nr-release-"));

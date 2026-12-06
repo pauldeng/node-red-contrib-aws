@@ -39,7 +39,7 @@ Without the token and without `AWS_TEST_REAL=1`, the tests that need AWS do not 
 
 ## Real AWS
 
-Run the real AWS tests from a developer PC only. Do not run them in CI. They create and delete tables and secrets in your AWS account.
+Run the real AWS tests from a developer PC only. Do not run them in CI. They create and delete tables, secrets, and buckets in your AWS account.
 
 1. Make an IAM user for the tests. Attach the policy in "IAM policy for the tests". Make an access key for the user.
 2. Copy the example file. Limit its file permissions to your user:
@@ -64,18 +64,18 @@ Real AWS differs from LocalStack in some cases. For example, after you delete a 
 Each target (`startTarget()`) makes resources with the name `nrtest-<runId>-<name>`.
 
 - The run ID is 8 lowercase hexadecimal characters. The helper makes a random ID for each call of `startTarget()`. You cannot set it. Thus two runs almost never use the same names.
-- The helper deletes each table and secret that it created when the test ends, also after a failed test. The helper deletes each secret with `ForceDeleteWithoutRecovery`.
-- If AWS rejects a `createTable` or `createSecret` request of the helper, for example because the name is already in use, the helper does not delete the resource.
+- The helper deletes each table, secret, and bucket that it created. It first deletes the objects of a bucket when the test ends, also after a failed test. The helper deletes each secret with `ForceDeleteWithoutRecovery`.
+- If AWS rejects a `createTable`, `createSecret`, or `createBucket` request of the helper, for example because the name is already in use, the helper does not delete the resource.
 - If a run stops before the cleanup, resources can remain. The sweep finds them.
 
 Commands of the helper:
 
-| Command                                               | Effect                                                                      |
-| ----------------------------------------------------- | --------------------------------------------------------------------------- |
-| `node test/helpers/aws-target.js sweep`               | Lists the `nrtest-*` tables and secrets older than 1 hour. Deletes nothing. |
-| `node test/helpers/aws-target.js sweep --delete`      | Deletes the `nrtest-*` tables and secrets older than 1 hour, of all runs.   |
-| `node test/helpers/aws-target.js sweep --run-id <id>` | Lists the resources of one run, of any age. Add `--delete` to delete them.  |
-| `node test/helpers/aws-target.js pull`                | Pulls the LocalStack image.                                                 |
+| Command                                               | Effect                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `node test/helpers/aws-target.js sweep`               | Lists the `nrtest-*` tables, secrets, and buckets older than 1 hour. Deletes nothing. |
+| `node test/helpers/aws-target.js sweep --delete`      | Deletes the `nrtest-*` tables, secrets, and buckets older than 1 hour, of all runs.   |
+| `node test/helpers/aws-target.js sweep --run-id <id>` | Lists the resources of one run, of any age. Add `--delete` to delete them.            |
+| `node test/helpers/aws-target.js pull`                | Pulls the LocalStack image.                                                           |
 
 The sweep stops with an error on an unknown argument. The sweep needs a target. For real AWS, set `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` (use `MISE_ENV=aws-real`). For LocalStack, set `AWS_ENDPOINT_URL` to a started container. The sweep never starts a container.
 
@@ -122,9 +122,22 @@ The test IAM user needs only the actions that the tests and the sweep use. This 
       "Resource": "arn:aws:secretsmanager:ap-southeast-4:ACCOUNT_ID:secret:nrtest-*"
     },
     {
+      "Sid": "S3TestBuckets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:ListBucket",
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": ["arn:aws:s3:::nrtest-*", "arn:aws:s3:::nrtest-*/*"]
+    },
+    {
       "Sid": "ListInTestRegion",
       "Effect": "Allow",
-      "Action": ["dynamodb:ListTables", "secretsmanager:ListSecrets"],
+      "Action": ["dynamodb:ListTables", "secretsmanager:ListSecrets", "s3:ListAllMyBuckets"],
       "Resource": "*",
       "Condition": {
         "StringEquals": { "aws:RequestedRegion": "ap-southeast-4" }
@@ -138,8 +151,9 @@ Notes:
 
 - The tests use the item and batch actions through the `aws3-dynamodb` operations `get`, `put`, `update`, `delete`, `query`, `scan`, `batchGet`, and `batchWrite`. DynamoDB has no separate IAM action for `TransactGetItems` and `TransactWriteItems`. These operations need the item actions that they contain. The tests use `Get`, `Put`, and `ConditionCheck`.
 - The tests do not use indexes. The rule for `index/*` lets you add an index to a test table.
-- `ListTables` and `ListSecrets` do not support a resource ARN. The sweep and the `listSecrets` test use them. The condition limits them to one region.
+- `ListTables`, `ListSecrets`, and `ListAllMyBuckets` do not support a resource ARN. The sweep, the `listSecrets` test, and the `listBuckets` test use them. The condition limits them to one region.
 - The release tests put and get DynamoDB items ("the install holds one @aws-sdk/core: the services pin the SDK version of core" and "a service package with an older AWS SDK than core loads and works"). The IAM policy needs the DynamoDB actions of the runtime tests. The example package uses a stand-in client and calls no AWS.
+- The S3 tests use `s3:ListBucket` for `listObjectsV2`, and the sweep and the helper use it to empty a bucket. The helper deletes the objects of a bucket before the bucket. The tests do not use versioned buckets.
 - The tests do not use tags, `UpdateTable`, or a customer-managed KMS key. If you add such a test, add the action to the policy.
 - This policy comes from the code. This repository has not run the tests with an IAM user that has only this policy. If a test fails with `AccessDeniedException`, add the action that the message names.
 

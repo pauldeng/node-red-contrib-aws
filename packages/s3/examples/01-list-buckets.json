@@ -1,0 +1,89 @@
+[
+  { "id": "s3-tab", "type": "tab", "label": "S3 list buckets" },
+  {
+    "id": "s3-cfg",
+    "type": "aws3-config",
+    "name": "AWS",
+    "region": "us-east-1",
+    "endpoint": "",
+    "credMode": "chain"
+  },
+  {
+    "id": "s3-note",
+    "type": "comment",
+    "z": "s3-tab",
+    "name": "Read first",
+    "info": "Click the inject. The Result node shows the buckets of the account in msg.payload.Buckets.\n\nThe AWS node reads the credentials from the environment (the default chain). Set AWS_REGION or the region of the configuration node first.\n\nIf the call fails, the Catch node sends the error to the Error node, which shows msg.error.code.",
+    "x": 170,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "s3-inject",
+    "type": "inject",
+    "z": "s3-tab",
+    "name": "List buckets",
+    "props": [{ "p": "payload" }],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{}",
+    "payloadType": "json",
+    "x": 150,
+    "y": 100,
+    "wires": [["s3-list"]]
+  },
+  {
+    "id": "s3-list",
+    "type": "aws3-s3",
+    "z": "s3-tab",
+    "name": "",
+    "aws": "s3-cfg",
+    "operation": "listBuckets",
+    "timeout": 30,
+    "x": 360,
+    "y": 100,
+    "wires": [["s3-result"]]
+  },
+  {
+    "id": "s3-result",
+    "type": "debug",
+    "z": "s3-tab",
+    "name": "Result",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 590,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "s3-catch",
+    "type": "catch",
+    "z": "s3-tab",
+    "name": "",
+    "scope": null,
+    "uncaught": false,
+    "x": 370,
+    "y": 180,
+    "wires": [["s3-error"]]
+  },
+  {
+    "id": "s3-error",
+    "type": "debug",
+    "z": "s3-tab",
+    "name": "Error",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "complete": "error",
+    "targetType": "msg",
+    "x": 590,
+    "y": 180,
+    "wires": []
+  }
+]

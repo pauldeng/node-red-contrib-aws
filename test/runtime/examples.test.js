@@ -46,6 +46,9 @@ const expected = {
     output: "payload.user", // the Debug node shows only the user name, never the password
     check: (user) => assert.equal(user, "example"),
   },
+  "s3/examples/01-list-buckets.json": {
+    check: (payload) => assert.ok(Array.isArray(payload.Buckets)),
+  },
 };
 
 const rel = (file) => path.relative(packages, file).split(path.sep).join("/");

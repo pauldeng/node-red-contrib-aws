@@ -1,0 +1,370 @@
+<script type="text/javascript">
+  (function () {
+    // The one table for the operation validator, the Operation select and the rows. Keys: the keys of spec.operations.
+    // Values: the rows the operation shows. A row is a form-row with the class "aws3-s3-<row>".
+    var OPERATIONS = {
+      listBuckets: [],
+      createBucket: ["bucket"],
+      putObject: ["bucket", "key"],
+      getObject: ["bucket", "key", "maxSize"],
+      deleteObject: ["bucket", "key"],
+      listObjectsV2: ["bucket", "prefix", "allPages", "maxPages"],
+    };
+    var ROWS = Array.from(new Set(Object.values(OPERATIONS).flat()));
+    var known = function (op) {
+      return typeof op === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, op);
+    };
+    var uses = function (op, row) {
+      return known(op) && OPERATIONS[op].indexOf(row) !== -1;
+    };
+    // The core properties (Read from ... Profile) have the same rules in every service editor. Keep them in step with
+    // resolveServiceSettings in packages/core/lib/validate.js. Imported flows bypass these validators: core checks again.
+    var ENV = /^\$\{[^}\s]+\}$/; // a whole-value ${NAME}: Node-RED replaces it at deploy
+    var padded = function (v) {
+      return typeof v === "string" && !ENV.test(v) && ENV.test(v.trim());
+    };
+    var integerIn = function (min, max) {
+      return function (v) {
+        if (v === undefined || v === null || v === "") return true;
+        if (typeof v !== "number" && typeof v !== "string") return false;
+        var n = Number(String(v).trim());
+        return String(v).trim() !== "" && Number.isInteger(n) && n >= min && n <= max;
+      };
+    };
+    var msgPath = function (v) {
+      if (v === undefined || v === null || v === "") return true;
+      if (typeof v !== "string" || RED.utils.validatePropertyExpression(v) !== true) return false;
+      // Same rule as resolveServiceSettings in core: no dynamic [msg.x] segment, no prototype key.
+      return !RED.utils.normalisePropertyExpression(v).some(function (p) {
+        return Array.isArray(p) || ["__proto__", "constructor", "prototype"].indexOf(p) !== -1;
+      });
+    };
+    // The open dialog wins over the saved state, because its controls can differ from "this".
+    var sourceOf = function (node) {
+      var select = $("#node-input-credSource");
+      return select.length ? select.val() : node.credSource;
+    };
+    var operationOf = function (node) {
+      return $("#node-input-operation").length ? $("#node-input-operation").val() : node.operation;
+    };
+    RED.nodes.registerType("aws3-s3", {
+      category: "AWS",
+      color: "#C7D7F0",
+      defaults: {
+        name: { value: "" },
+        aws: { type: "aws3-config", required: true }, // core reads aws, operation, timeout, and the core properties
+        operation: {
+          value: "listBuckets",
+          validate: known,
+        },
+        bucket: {
+          // the operation "fields" entry of createBucket, putObject, getObject, deleteObject, listObjectsV2: Bucket
+          value: "",
+          validate: function (v) {
+            // Same rule as lockBucket in nodes/aws3-s3.js: a bucket is required. A hidden row never blocks.
+            if (!uses(operationOf(this), "bucket")) return true;
+            return typeof v === "string" && v !== "";
+          },
+        },
+        key: {
+          // the operation "fields" entry of putObject, getObject, deleteObject: Key
+          value: "",
+          validate: function (v) {
+            if (!uses(operationOf(this), "key")) return true;
+            return v === undefined || v === null || typeof v === "string";
+          },
+        },
+        prefix: {
+          // the operation "fields" entry of listObjectsV2: Prefix
+          value: "",
+          validate: function (v) {
+            if (!uses(operationOf(this), "prefix")) return true;
+            return v === undefined || v === null || typeof v === "string";
+          },
+        },
+        maxSize: {
+          value: 10485760,
+          validate: function (v) {
+            // Same rule as maxSizeOf in nodes/aws3-s3.js: an integer from 1 to 104857600 bytes.
+            if (!uses(operationOf(this), "maxSize")) return true;
+            return integerIn(1, 104857600)(v);
+          },
+        },
+        allPages: {
+          value: false,
+          validate: function (v) {
+            return v === undefined || typeof v === "boolean";
+          },
+        },
+        maxPages: {
+          value: 10,
+          validate: function (v) {
+            // Same rule as maxPagesOf in nodes/aws3-s3.js: an integer from 1 to 100.
+            if (!uses(operationOf(this), "maxPages")) return true;
+            return integerIn(1, 100)(v);
+          },
+        },
+        maxConcurrent: { value: 10, validate: integerIn(1, 1000) },
+        queueLimit: { value: 1000, validate: integerIn(0, 100000) },
+        inProp: { value: "payload", validate: msgPath },
+        outProp: { value: "payload", validate: msgPath },
+        allowOverride: {
+          // Override is never allowed with a bucket (lockBucket). The row shows only for a saved true, so the user can clear it.
+          value: false,
+          validate: function (v) {
+            if (v === true) return !uses(operationOf(this), "bucket");
+            return v === undefined || typeof v === "boolean";
+          },
+        },
+        credSource: {
+          value: "config",
+          validate: function (v) {
+            // In the open dialog, the select holds only valid options. It reads null for a saved value that is not valid.
+            if ($("#node-input-credSource").length) return v === "config" || v === "profile" || v === "keys";
+            return v === undefined || v === null || v === "" || v === "config" || v === "profile" || v === "keys";
+          },
+        },
+        profile: {
+          value: "",
+          validate: function (v) {
+            if (sourceOf(this) !== "profile") return true; // a hidden field: the runtime ignores it
+            return typeof v === "string" && v.trim() !== "" && !padded(v);
+          },
+        },
+        timeout: {
+          value: 30,
+          validate: function (v) {
+            if (v === undefined || v === null || v === "") return true;
+            if (typeof v !== "number" && typeof v !== "string") return false; // the same rule as parseNumber: 1 to 900
+            var n = Number(String(v).trim());
+            return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
+          },
+        },
+      },
+      credentials: {
+        accessKeyId: { type: "text" },
+        secretAccessKey: { type: "password" },
+        sessionToken: { type: "password" },
+      },
+      paletteLabel: "s3",
+      inputs: 1,
+      outputs: 1,
+      icon: "aws3-s3.svg", // nodes/icons/aws3-s3.svg
+      label: function () {
+        return this.name || (this.operation ? "s3 " + this.operation : "s3");
+      },
+      oneditprepare: function () {
+        // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only true is on.
+        $("#node-input-allowOverride").prop("checked", this.allowOverride === true);
+        $("#node-input-allPages").prop("checked", this.allPages === true);
+        // An empty saved value means payload at runtime. Show it, then make the widgets.
+        ["inProp", "outProp"].forEach(function (name) {
+          if (this[name] === undefined || this[name] === null || this[name] === "")
+            $("#node-input-" + name).val("payload");
+          $("#node-input-" + name).typedInput({ types: ["msg"] });
+        }, this);
+        var source = $("#node-input-credSource");
+        // An imported flow without the property: the runtime uses config, so the dialog shows config.
+        // A saved value that is not allowed (also an array, which .val() would select) shows as invalid.
+        if (this.credSource === undefined || this.credSource === null || this.credSource === "") source.val("config");
+        else if (["config", "profile", "keys"].indexOf(this.credSource) === -1) source.val(null);
+        function showCredentials() {
+          $(".aws3-s3-profile").toggle(source.val() === "profile");
+          $(".aws3-s3-keys").toggle(source.val() === "keys");
+        }
+        source.on("change", showCredentials);
+        showCredentials();
+        var select = $("#node-input-operation");
+        Object.keys(OPERATIONS).forEach(function (op) {
+          select.append($("<option>", { value: op, text: op }));
+        });
+        // A missing or unknown saved value selects no option, so the open dialog shows the validator error.
+        select.val(typeof this.operation === "string" ? this.operation : "");
+        var legacyOverride = this.allowOverride === true;
+        function update() {
+          var op = select.val();
+          $(".aws3-s3-override").toggle(legacyOverride && uses(op, "bucket"));
+          ROWS.forEach(function (row) {
+            $(".aws3-s3-" + row).toggle(uses(op, row));
+          });
+        }
+        select.on("change", update);
+        update();
+      },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="aws3-s3">
+  <div class="form-row">
+    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+    <input type="text" id="node-input-aws" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <select id="node-input-operation"></select>
+  </div>
+  <div class="form-row aws3-s3-bucket">
+    <label for="node-input-bucket"><i class="fa fa-folder-o"></i> Bucket</label>
+    <input type="text" id="node-input-bucket" placeholder="bucket name" />
+  </div>
+  <div class="form-row aws3-s3-key">
+    <label for="node-input-key"><i class="fa fa-file-o"></i> Key</label>
+    <input type="text" id="node-input-key" placeholder="object key, for example reports/2026.csv" />
+  </div>
+  <div class="form-row aws3-s3-prefix">
+    <label for="node-input-prefix"><i class="fa fa-filter"></i> Prefix</label>
+    <input type="text" id="node-input-prefix" placeholder="optional, for example reports/" />
+  </div>
+  <div class="form-row aws3-s3-maxSize">
+    <label for="node-input-maxSize"><i class="fa fa-arrows-h"></i> Max size</label>
+    <input
+      type="number"
+      id="node-input-maxSize"
+      min="1"
+      max="104857600"
+      step="1"
+      placeholder="10485760"
+      style="width: 120px"
+    />
+    bytes (up to 100 MiB)
+  </div>
+  <div class="form-row aws3-s3-allPages">
+    <label for="node-input-allPages"><i class="fa fa-list"></i> All pages</label>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
+      <span>Read every page of the listing, not only the first one.</span>
+    </span>
+  </div>
+  <div class="form-row aws3-s3-maxPages">
+    <label for="node-input-maxPages"><i class="fa fa-files-o"></i> Max pages</label>
+    <input type="number" id="node-input-maxPages" min="1" max="100" step="1" placeholder="10" style="width: 80px" />
+    (1–100)
+  </div>
+  <div class="form-row aws3-s3-override">
+    <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
+      <span>Not allowed for S3. Turn it off.</span>
+    </span>
+  </div>
+  <div class="form-row">
+    <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
+    <input type="text" id="node-input-inProp" style="width: 70%" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
+    <input type="text" id="node-input-outProp" style="width: 70%" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
+    <input
+      type="number"
+      id="node-input-maxConcurrent"
+      min="1"
+      max="1000"
+      step="1"
+      placeholder="10"
+      style="width: 80px"
+    />
+    at once (1–1000)
+  </div>
+  <div class="form-row">
+    <label for="node-input-queueLimit"><i class="fa fa-list-ol"></i> Queue limit</label>
+    <input
+      type="number"
+      id="node-input-queueLimit"
+      min="0"
+      max="100000"
+      step="1"
+      placeholder="1000"
+      style="width: 80px"
+    />
+    waiting (0–100000)
+  </div>
+  <div class="form-row">
+    <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
+    <select id="node-input-credSource">
+      <option value="config">From the AWS node</option>
+      <option value="profile">Named profile</option>
+      <option value="keys">Access keys</option>
+    </select>
+  </div>
+  <div class="form-row aws3-s3-profile">
+    <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+    <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
+  </div>
+  <div class="form-row aws3-s3-keys">
+    <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+    <input type="text" id="node-input-accessKeyId" autocomplete="off" />
+  </div>
+  <div class="form-row aws3-s3-keys">
+    <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+    <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
+  </div>
+  <div class="form-row aws3-s3-keys">
+    <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+    <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+    seconds (1–900)
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
+  </div>
+</script>
+
+<script type="text/markdown" data-help-name="aws3-s3">
+  Runs one Amazon S3 operation for each message.
+
+  ### Inputs
+
+  : payload (object) : Input of the operation, with the keys of the S3 API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. The fields Bucket, Key, and Prefix can be set in the node. When a field is set, the message must have the same value or no value for it.
+
+  ### Outputs
+
+  : payload (object) : Response of the operation without `$metadata`. The Write to field sets the property. For getObject, `Body` is a Buffer.
+
+  ### Details
+
+  Operations:
+
+  : listBuckets : Lists the buckets of the account. Input: none.
+  : createBucket : Creates a bucket. Input: Bucket (the field, required). [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html)
+  : putObject : Writes an object. Input: Bucket (the field, required), Key (the field), Body (string or Buffer), and the other keys of the API. [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
+  : getObject : Reads an object. Input: Bucket (the field, required), Key (the field). `Body` is the whole object, so it is limited by Max size. [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)
+  : deleteObject : Deletes an object. Input: Bucket (the field, required), Key (the field). [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)
+  : listObjectsV2 : Lists the objects of a bucket. Input: Bucket (the field, required), Prefix (the field), ContinuationToken (optional). With All pages off, one page is read. With All pages on, the node reads each page up to Max pages. [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
+
+  ### Settings
+
+  : Override (boolean) : Not allowed for S3, because it would let a message choose the bucket. The field shows only in a node that was saved with Override on (for example an imported flow). Turn it off. Until then the node fails with `INVALID_CONFIG`, except for listBuckets.
+  : Bucket (string) : The bucket of the operation. Required for every operation but listBuckets. A message cannot choose another bucket.
+  : Key (string) : The object key. If it is set, a message with another key fails with `INVALID_INPUT`.
+  : Prefix (string) : For listObjectsV2: the prefix of the keys. If it is set, a message with another prefix fails with `INVALID_INPUT`.
+  : Max size (integer) : For getObject: the largest object that the node reads, in bytes, from 1 to 104857600 (default 10485760). A larger object fails with `TOO_LARGE`, and its body is not read.
+  : All pages (boolean) : For listObjectsV2: read every page, up to Max pages.
+  : Max pages (integer) : For listObjectsV2 with All pages: the maximum number of pages, from 1 to 100 (default 10). If there are more pages, the message fails with `PAGE_LIMIT`.
+  : Read from (msg property) : The message property that holds the input. The default is `payload`.
+  : Write to (msg property) : The message property that receives the result. The default is `payload`.
+  : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
+  : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`.
+  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile` and `Access keys` give this node its own credentials. The region and the endpoint of the AWS configuration node still apply.
+  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile` and `Access keys`.
+
+  ### Errors
+
+  : NO_CONFIG : The node has no AWS configuration node.
+  : INVALID_CONFIG : The configuration is not valid, for example no Bucket, Override set in an imported flow, or a Max size out of range.
+  : INVALID_INPUT : The input is not a plain object, the message has another Bucket, Key, or Prefix than the node, or the node cannot write the result.
+  : TOO_LARGE : getObject: the object is larger than Max size.
+  : PAGE_LIMIT : listObjectsV2 with All pages: there are more pages than Max pages.
+  : TIMEOUT : The operation was not complete before the time limit.
+  : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
+  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
+  : AWS_ERROR : Any other failure without a code.
+  : AWS error name : Amazon S3 rejected the request, for example `NoSuchBucket`, `NoSuchKey`, or `BucketAlreadyOwnedByYou`. The code is in `msg.error.code`.
+</script>

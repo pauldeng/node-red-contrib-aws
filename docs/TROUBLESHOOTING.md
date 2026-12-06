@@ -34,6 +34,7 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 - In a service node: the operation is not known. The timeout is not a number from 1 to 900. Concurrency is not an integer from 1 to 1000. Queue limit is not an integer from 0 to 100000. Read from or Write to is not a `msg` property path. Override is not `true` or `false`. Credentials is not `config`, `profile`, or `keys`. The source `profile` has no profile or a `${NAME}` that is not set. The source `keys` has no access key ID or no secret key.
 - In `aws3-dynamodb`: All pages is not `true` or `false`. Max pages is not an integer from 1 to 1000.
 - In `aws3-secrets-manager`: Output is not `value` or `response`. Parse JSON is not `true` or `false`.
+- In `aws3-s3`: Bucket is empty (except for `listBuckets`). Override is `true`. Max size is not an integer from 1 to 104857600 (`getObject`). All pages is not `true` or `false`, or Max pages is not an integer from 1 to 100 (`listObjectsV2`).
 - An imported flow has saved values that the editor would not accept. Imported flows do not run the editor validators.
 
 **Action:**
@@ -120,7 +121,7 @@ If a flow worked before you updated, the limits can be the cause. Before, a node
 
 ### PAGE_LIMIT
 
-**Meaning:** A DynamoDB `query` or `scan` with All pages on has read the number of pages in Max pages. The last response still has a `LastEvaluatedKey` that is not empty.
+**Meaning:** A DynamoDB `query` or `scan`, or an S3 `listObjectsV2`, with All pages on has read the number of pages in Max pages. The last response still has a `LastEvaluatedKey` (DynamoDB) or is still truncated (S3).
 
 **Typical causes:**
 
@@ -129,10 +130,21 @@ If a flow worked before you updated, the limits can be the cause. Before, a node
 
 **Action:**
 
-1. Increase the Max pages field (up to 1000). Deploy the flow.
-2. Or turn off All pages. Send each `LastEvaluatedKey` as the next `ExclusiveStartKey`.
+1. Increase the Max pages field (up to 1000 for DynamoDB, up to 100 for S3). Deploy the flow.
+2. Or turn off All pages. In DynamoDB, send each `LastEvaluatedKey` as the next `ExclusiveStartKey`. In S3, send each `NextContinuationToken` as the next `ContinuationToken`.
 
 Use All pages only for results that fit in memory.
+
+### TOO_LARGE
+
+**Meaning:** An S3 `getObject` message found an object that is larger than Max size. The node reads the whole object into memory, so it does not read this object.
+
+**Action:**
+
+1. Increase the Max size field (up to 100 MB). Deploy the flow.
+2. Or do not read the object in the node. Use a presigned URL or another tool for large objects.
+
+The error message has the size limit only. It has no bucket name and no key.
 
 ### PARSE_ERROR
 

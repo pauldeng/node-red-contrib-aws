@@ -15,6 +15,7 @@ The nodes need Node-RED 5 or newer and Node.js 24 or newer.
 | `@pauldeng/node-red-contrib-aws`                 | The `aws3-config` node and the API for service packages. Every service package needs it. |
 | `@pauldeng/node-red-contrib-aws-dynamodb`        | The `aws3-dynamodb` node. It has ten operations.                                         |
 | `@pauldeng/node-red-contrib-aws-secrets-manager` | The `aws3-secrets-manager` node. It has six operations.                                  |
+| `@pauldeng/node-red-contrib-aws-s3`              | The `aws3-s3` node. It has six operations.                                               |
 
 ## Install
 

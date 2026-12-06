@@ -15,6 +15,7 @@ body:
         - "@pauldeng/node-red-contrib-aws (core, aws3-config)"
         - "@pauldeng/node-red-contrib-aws-dynamodb"
         - "@pauldeng/node-red-contrib-aws-secrets-manager"
+        - "@pauldeng/node-red-contrib-aws-s3"
         - A new AWS service
     validations:
       required: true

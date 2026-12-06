@@ -18,6 +18,14 @@ const {
   DeleteSecretCommand,
   ListSecretsCommand,
 } = require("@aws-sdk/client-secrets-manager");
+const {
+  S3Client,
+  CreateBucketCommand,
+  DeleteBucketCommand,
+  DeleteObjectsCommand,
+  ListBucketsCommand,
+  ListObjectsV2Command,
+} = require("@aws-sdk/client-s3");
 
 const {
   startLocalStack: kitStartLocalStack,
@@ -78,11 +86,26 @@ function adminClients({ endpoint, region }) {
   const cfg = endpoint
     ? { region, endpoint, credentials: { accessKeyId: "test", secretAccessKey: "test" } }
     : { region };
-  return { ddb: new DynamoDBClient(cfg), sm: new SecretsManagerClient(cfg) };
+  return { ddb: new DynamoDBClient(cfg), sm: new SecretsManagerClient(cfg), s3: new S3Client(cfg) };
+}
+
+// Deletes every object of a bucket, then the bucket. A bucket that does not exist is not an error.
+async function deleteBucket(s3, Bucket) {
+  try {
+    for (;;) {
+      const page = await s3.send(new ListObjectsV2Command({ Bucket }));
+      const Objects = (page.Contents ?? []).map(({ Key }) => ({ Key }));
+      if (Objects.length) await s3.send(new DeleteObjectsCommand({ Bucket, Delete: { Objects, Quiet: true } }));
+      if (!page.IsTruncated) break;
+    }
+    await s3.send(new DeleteBucketCommand({ Bucket }));
+  } catch (err) {
+    if (err?.name !== "NoSuchBucket") throw err;
+  }
 }
 
 // Every service the repo's runtime and e2e tests use. The kit waits until each one is available.
-const SERVICES = ["dynamodb", "secretsmanager", "sts"];
+const SERVICES = ["dynamodb", "secretsmanager", "sts", "s3"];
 const startLocalStack = (token, opts) => kitStartLocalStack(token, { services: SERVICES, ...opts });
 
 async function startTarget({ env = process.env } = {}) {
@@ -99,10 +122,10 @@ async function startTarget({ env = process.env } = {}) {
   const shared = mode === "local" ? env.AWS_ENDPOINT_URL : undefined;
   const ls = mode === "local" && !shared ? await startLocalStack(env.LOCALSTACK_AUTH_TOKEN) : undefined;
   const endpoint = shared || ls?.endpoint;
-  const { ddb, sm } = adminClients({ endpoint, region });
+  const { ddb, sm, s3 } = adminClients({ endpoint, region });
   const tracked = [];
   const checkName = (kind, resource) => {
-    if (!["table", "secret"].includes(kind)) throw new Error(`unknown resource kind: ${kind}`);
+    if (!["table", "secret", "bucket"].includes(kind)) throw new Error(`unknown resource kind: ${kind}`);
     if (!resource.startsWith(prefix)) throw new Error(`resource name must come from t.name(): ${resource}`);
   };
   const track = (kind, resource) => {
@@ -115,6 +138,7 @@ async function startTarget({ env = process.env } = {}) {
     for (const { kind, name: resource } of tracked.splice(0).reverse()) {
       try {
         if (kind === "table") await ddb.send(new DeleteTableCommand({ TableName: resource }));
+        else if (kind === "bucket") await deleteBucket(s3, resource);
         else await sm.send(new DeleteSecretCommand({ SecretId: resource, ForceDeleteWithoutRecovery: true }));
       } catch (err) {
         if (err.name !== "ResourceNotFoundException") errors.push(err); // never created: nothing to delete
@@ -122,6 +146,7 @@ async function startTarget({ env = process.env } = {}) {
     }
     ddb.destroy();
     sm.destroy();
+    s3.destroy();
     try {
       await ls?.stop();
     } catch (err) {
@@ -139,6 +164,7 @@ async function startTarget({ env = process.env } = {}) {
     name,
     ddb,
     sm,
+    s3,
     track,
     async createTable(def) {
       // Name checked before the create, tracked only after AWS accepts it: a failed create (for example "already
@@ -155,11 +181,19 @@ async function startTarget({ env = process.env } = {}) {
       track("secret", def.Name);
       return def.Name;
     },
+    // Outside us-east-1, S3 needs the region as the LocationConstraint.
+    async createBucket(Bucket) {
+      checkName("bucket", Bucket);
+      const conf = region === "us-east-1" ? {} : { CreateBucketConfiguration: { LocationConstraint: region } };
+      await s3.send(new CreateBucketCommand({ Bucket, ...conf }));
+      track("bucket", Bucket);
+      return Bucket;
+    },
     stop: () => (stopping ??= stop()),
   };
 }
 
-// Sweep: list (or with dryRun false delete) nrtest-* tables and secrets older than 1 hour. With `runId`: only
+// Sweep: list (or with dryRun false delete) nrtest-* tables, secrets and buckets older than 1 hour. With `runId`: only
 // nrtest-<runId>-* resources, of any age (that run is over, so none of them is in use).
 // Needs a running endpoint (AWS_ENDPOINT_URL) or real mode; never starts a container.
 async function sweep({ env = process.env, dryRun = true, log = console.log, maxAgeMs = 3_600_000, runId } = {}) {
@@ -173,7 +207,7 @@ async function sweep({ env = process.env, dryRun = true, log = console.log, maxA
   } else {
     throw new Error("sweep needs AWS_ENDPOINT_URL (running LocalStack) or AWS_TEST_REAL=1 with credentials and region");
   }
-  const { ddb, sm } = adminClients({ endpoint, region });
+  const { ddb, sm, s3 } = adminClients({ endpoint, region });
   const cutoff = Date.now() - maxAgeMs;
   const oldEnough = (date) => runId !== undefined || date?.getTime() <= cutoff;
   let found = 0;
@@ -213,9 +247,23 @@ async function sweep({ env = process.env, dryRun = true, log = console.log, maxA
       token = page.NextToken;
       if (!token) break;
     }
+    for (let token; ;) {
+      const page = await s3.send(
+        new ListBucketsCommand({ ContinuationToken: token, Prefix: "nrtest-", BucketRegion: region }),
+      );
+      for (const { Name, CreationDate } of page.Buckets ?? []) {
+        if (!matchesPrefix(Name, runId) || !oldEnough(CreationDate)) continue;
+        found++;
+        log(`${dryRun ? "would delete" : "delete"} bucket ${Name}`);
+        if (!dryRun) await deleteBucket(s3, Name);
+      }
+      token = page.ContinuationToken;
+      if (!token) break;
+    }
   } finally {
     ddb.destroy();
     sm.destroy();
+    s3.destroy();
   }
   log(
     `${dryRun ? "found" : "deleted"} ${found} resource(s) ${runId === undefined ? "older than 1 hour" : `of run ${runId}`}`,

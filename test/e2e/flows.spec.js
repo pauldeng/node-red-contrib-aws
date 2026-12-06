@@ -424,3 +424,27 @@ test("S5: the Secrets Manager example imports valid from the Examples tab, creat
   await frame(page);
   await page.screenshot({ path: `${E.SHOTS}/flows-example-secrets-manager.png` });
 });
+
+test("S5: the S3 example imports valid from the Examples tab, lists the buckets of the test target, and shows them", async ({
+  page,
+}) => {
+  const bucket = await t.createBucket(t.name("flow-example-bucket")); // the account lists at least one bucket
+  await nr.deploy([{ id: "home", type: "tab", label: "home" }]);
+  await E.gotoEditor(page, nr);
+  const ids = await importExample(page, "s3", "01-list-buckets");
+  await E.deployFromEditor(page, nr); // no confirmation dialog: every node is valid
+  await E.openDebug(page);
+  // The list is in name order and can hold other buckets of the account: check the whole message for this bucket.
+  const listed = nr.waitForDebug((m) => JSON.stringify(m).includes(bucket));
+  await E.clickInject(page, ids.inj);
+  await listed;
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  const handle = E.debugMessages(page).first().locator(".red-ui-debug-msg-object-handle");
+  await handle.first().click(); // open payload
+  await handle.nth(1).click(); // open Buckets
+  await handle.nth(2).click(); // open the first bucket
+  await expect(E.debugMessages(page).first()).toContainText("Name");
+  for (const id of ids.aws) await expect(E.statusLabel(page, id)).toHaveText("");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-example-s3.png` });
+});

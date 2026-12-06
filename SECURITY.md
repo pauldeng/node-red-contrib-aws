@@ -7,8 +7,9 @@ Security fixes are for the latest published version of each package:
 - `@pauldeng/node-red-contrib-aws`
 - `@pauldeng/node-red-contrib-aws-dynamodb`
 - `@pauldeng/node-red-contrib-aws-secrets-manager`
+- `@pauldeng/node-red-contrib-aws-s3`
 
-The three packages have the same version. Before version 1.0.0, a fix is always in a new minor or patch version of the latest line.
+The four packages have the same version. Before version 1.0.0, a fix is always in a new minor or patch version of the latest line.
 
 ## Report a Vulnerability
 

@@ -19,6 +19,7 @@
     "packages/core",
     "packages/dynamodb",
     "packages/secrets-manager",
+    "packages/s3",
     "packages/example"
   ],
   "scripts": {

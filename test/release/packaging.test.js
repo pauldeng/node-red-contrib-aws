@@ -52,6 +52,10 @@ const CONTENT = {
     ],
     allowed: /^(nodes\/aws3-dynamodb\.(js|html)|nodes\/icons\/aws3-dynamodb\.svg|examples\/[\w-]+\.json)$/,
   },
+  s3: {
+    required: ["nodes/aws3-s3.js", "nodes/aws3-s3.html", "nodes/icons/aws3-s3.svg", "examples/01-list-buckets.json"],
+    allowed: /^(nodes\/aws3-s3\.(js|html)|nodes\/icons\/aws3-s3\.svg|examples\/[\w-]+\.json)$/,
+  },
   secrets: {
     required: [
       "nodes/aws3-secrets-manager.js",
@@ -138,7 +142,7 @@ describe("core and service tarballs together", () => {
 
   test("all types load with editor HTML", async () => {
     const ed = await editorNodes(nr);
-    for (const type of ["aws3-config", "aws3-dynamodb", "aws3-secrets-manager"]) {
+    for (const type of ["aws3-config", "aws3-dynamodb", "aws3-secrets-manager", "aws3-s3"]) {
       assert.ok(ed.types.includes(type), `${type} in /nodes`);
       assert.ok(ed.hasEditor(type), `${type} editor HTML`);
     }

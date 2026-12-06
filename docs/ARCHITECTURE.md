@@ -39,7 +39,7 @@ A service package lists the core package in `peerDependencies` only. It does not
 | All packages use one `@aws-sdk/*` version.     | One copy of `@aws-sdk/core` and `@smithy/*` is in the install. The versions are exact pins. |
 | The role is a field of `aws3-config`.          | It works for every credential mode, also for access keys. The SDK renews the credentials.   |
 | A message cannot change credentials or region. | This is a security boundary.                                                                |
-| LocalStack is the local test target.           | It runs DynamoDB and Secrets Manager. Real AWS is an opt-in test target.                    |
+| LocalStack is the local test target.           | It runs DynamoDB, Secrets Manager, and S3. Real AWS is an opt-in test target.               |
 
 ## Package layout
 
@@ -59,6 +59,7 @@ packages/core/            @pauldeng/node-red-contrib-aws
   test-kit/               The test kit for service package authors (subpath export ./test-kit) and the checker node-red-aws-check.
 packages/dynamodb/        @pauldeng/node-red-contrib-aws-dynamodb (nodes/, examples/)
 packages/secrets-manager/ @pauldeng/node-red-contrib-aws-secrets-manager (nodes/, examples/)
+packages/s3/              @pauldeng/node-red-contrib-aws-s3 (nodes/, examples/)
 packages/example/         The private template for a new service package, with its guide. It is not published.
 scripts/                  The workspace check and the runtime test runner.
 test/                     helpers, unit, runtime, e2e, release.
@@ -243,8 +244,9 @@ The codes that the packages define are:
 | `INVALID_INPUT`  | Core. The input property is not a plain object, or the message has another resource (the lock).   |
 | `QUEUE_FULL`     | Core. The queue has `queueLimit` messages.                                                        |
 | `TIMEOUT`        | Core. The time limit ended.                                                                       |
-| `PAGE_LIMIT`     | DynamoDB. A query or scan has more pages than Max pages.                                          |
+| `PAGE_LIMIT`     | DynamoDB and S3. A query, scan, or listObjectsV2 has more pages than Max pages.                   |
 | `PARSE_ERROR`    | Secrets Manager. Output is `value`, Parse JSON is on, and the secret is binary or not valid JSON. |
+| `TOO_LARGE`      | S3. A `getObject` object is larger than Max size.                                                 |
 
 The messages never contain a credential or a secret value. For causes and actions, read [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -267,6 +269,14 @@ The node wraps the client with `DynamoDBDocumentClient.from(raw, { marshallOptio
 - A failed `getSecretValue`, `createSecret`, or `putSecretValue` request gives a new error with a fixed message, for example `GetSecretValue failed`. Its `cause` keeps only the error name, the error code, the HTTP status code, and the request ID. The original message can contain secret text.
 - The node never logs secret values and never puts them in the status.
 
+### aws3-s3
+
+- Bucket is a destination key. It is required, and the node field gives it. The message cannot choose another bucket, and Override is not available. A node with Override fails with `INVALID_CONFIG`. `listBuckets` has no field.
+- `createBucket`, `putObject`, `deleteObject`, and `listBuckets` are `command` operations. `getObject` and `listObjectsV2` are `run` operations. Key (`putObject`, `getObject`, `deleteObject`) and Prefix (`listObjectsV2`) are lock fields: the node value wins, and a message with another value fails with `INVALID_INPUT`.
+- `getObject` reads the whole body into a Buffer. It checks `ContentLength` before it reads. If the object is larger than Max size (default 10 MB, up to 100 MB), it destroys the body stream and fails with `TOO_LARGE`. The message is static.
+- With All pages on, `listObjectsV2` uses its own request loop. It starts at the `ContinuationToken` of the input. The result is `{ Contents, KeyCount, IsTruncated: false }`. Max pages is an integer from 1 to 100. The default is 10. `PAGE_LIMIT` is the error if the last page is still truncated.
+- The node keeps all `Contents` of all pages in memory.
+
 ## Tests
 
 The tiers, the commands, and the setup are in [Testing](TESTING.md). The runtime and e2e tests use a real Node-RED process. The unit tests use a fake `RED` only for what a real Node-RED cannot produce on demand.
@@ -283,7 +293,7 @@ One helper, `test/helpers/aws-target.js`, decides where the runtime tests send A
 
 - `AWS_TEST_REAL=1` without credentials or without a region fails at once. It never falls back to LocalStack. It also fails if `AWS_ENDPOINT_URL` is set.
 - In `none` mode, the tests that need AWS do not run. They show the message "set LOCALSTACK_AUTH_TOKEN or AWS_TEST_REAL=1". If `CI` is `true`, `none` is a failure.
-- The `local` mode uses the image `localstack/localstack:latest` with `SERVICES=dynamodb,secretsmanager,sts`. The tests do not pin the image tag. Each start logs the image digest and the version. `npm run test:runtime` starts one container and gives its URL to all test files in `AWS_ENDPOINT_URL`.
+- The `local` mode uses the image `localstack/localstack:latest` with `SERVICES=dynamodb,secretsmanager,sts,s3`. The tests do not pin the image tag. Each start logs the image digest and the version. `npm run test:runtime` starts one container and gives its URL to all test files in `AWS_ENDPOINT_URL`.
 - The child Node-RED process gets fixed dummy keys in `local` mode. In `real` mode it gets only the AWS variables of the selected credentials. It never gets the LocalStack token or the credentials of the host.
 - Every resource name is `nrtest-<runId>-<name>`. The run ID is 8 random hexadecimal characters for each call of `startTarget()`. The helper deletes each resource that it creates when the test ends, also after a failure.
 - A portable test runs in both modes. A local-only test uses a blackhole or stub endpoint and does not run in `real` mode.
