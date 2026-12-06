@@ -1,0 +1,94 @@
+[
+  { "id": "ddb-scan-tab", "type": "tab", "label": "DynamoDB scan" },
+  {
+    "id": "ddb-scan-cfg",
+    "type": "aws3-config",
+    "name": "AWS",
+    "region": "us-east-1",
+    "endpoint": "",
+    "credMode": "chain"
+  },
+  {
+    "id": "ddb-scan-note",
+    "type": "comment",
+    "z": "ddb-scan-tab",
+    "name": "Read first",
+    "info": "This flow puts one item in a DynamoDB table. Then it scans the table for items with the name `example`.\n\nMake the table before you click the Inject button. Make a table with the name `example` and the string partition key `id`, with no sort key.\n\nA scan reads the items of the table page by page. The filter applies after the read, so a page can hold fewer matches than items, and a match can be on a later page. You pay for each item that the scan reads, also the items that the filter drops. Use a query when you know the partition key.\n\nBy default the node reads one page (up to 1 MB). When `msg.payload.LastEvaluatedKey` is present, there can be more items: give it as `ExclusiveStartKey` to read the next page, which can be empty. All pages reads each page up to Max pages, then fails with `PAGE_LIMIT`.\n\nThe Items Debug node shows `msg.payload.Items` with the items whose `name` is `example`.\n\nThe AWS configuration node uses the default chain. The chain reads environment variables, a profile, or a role. Set the Region field to the region of your table.\n\nTo use a local endpoint (for example DynamoDB Local or LocalStack), enter its URL in the Endpoint field. For example, enter `http://localhost:8000`. The local endpoint still needs credentials. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to a value, for example `test`.\n\nIf an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
+    "x": 150,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "ddb-scan-inject",
+    "type": "inject",
+    "z": "ddb-scan-tab",
+    "name": "Item",
+    "props": [{ "p": "payload" }],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"Item\":{\"id\":\"42\",\"name\":\"example\"}}",
+    "payloadType": "json",
+    "x": 130,
+    "y": 100,
+    "wires": [["ddb-scan-put"]]
+  },
+  {
+    "id": "ddb-scan-put",
+    "type": "aws3-dynamodb",
+    "z": "ddb-scan-tab",
+    "name": "",
+    "aws": "ddb-scan-cfg",
+    "operation": "put",
+    "table": "example",
+    "timeout": 30,
+    "x": 370,
+    "y": 100,
+    "wires": [["ddb-scan-change"]]
+  },
+  {
+    "id": "ddb-scan-change",
+    "type": "change",
+    "z": "ddb-scan-tab",
+    "name": "Scan",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"FilterExpression\":\"#n = :n\",\"ExpressionAttributeNames\":{\"#n\":\"name\"},\"ExpressionAttributeValues\":{\":n\":\"example\"},\"ConsistentRead\":true}",
+        "tot": "json"
+      }
+    ],
+    "x": 610,
+    "y": 100,
+    "wires": [["ddb-scan-scan"]]
+  },
+  {
+    "id": "ddb-scan-scan",
+    "type": "aws3-dynamodb",
+    "z": "ddb-scan-tab",
+    "name": "",
+    "aws": "ddb-scan-cfg",
+    "operation": "scan",
+    "table": "example",
+    "timeout": 30,
+    "x": 850,
+    "y": 100,
+    "wires": [["ddb-scan-debug"]]
+  },
+  {
+    "id": "ddb-scan-debug",
+    "type": "debug",
+    "z": "ddb-scan-tab",
+    "name": "Items",
+    "active": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 1070,
+    "y": 100,
+    "wires": []
+  }
+]

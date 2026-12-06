@@ -35,7 +35,12 @@ The Read from, Write to, Concurrency, Queue limit, Override, Credentials, and Ti
 
 For this node, the resource value is the Table field. If Override is off, a message with another `TableName` fails with `INVALID_INPUT`. This lock does not apply to the batch and transact operations. They name the tables inside the input.
 
-The help text of the node (in the Node-RED editor sidebar) has the input keys, the limits, and the error codes. The package has the example flow `01-put-and-get`.
+The help text of the node (in the Node-RED editor sidebar) has the input keys, the limits, and the error codes. The package has these example flows (Import, Examples in the Node-RED menu):
+
+- `01-put-and-get`: put one item, then get it.
+- `02-update-item`: change an item with an update expression, with `ExpressionAttributeNames` for reserved words.
+- `03-query`: read the items of one partition key in a sort key range (a table with a sort key).
+- `04-scan`: read the table with a filter (one page by default).
 
 ## Documentation
 

@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { readdirSync, existsSync } = require("node:fs");
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
+const { PutItemCommand } = require("@aws-sdk/client-dynamodb");
 const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
@@ -28,7 +29,9 @@ for (const pkg of readdirSync(packages)) {
 }
 
 // What each example needs and what its output Debug node must show, keyed by the path relative to packages/.
-// `tableName` (optional): the harness creates a DynamoDB table with this name (made unique per run) first.
+// `tableName` (optional): the harness creates a DynamoDB table with this name (made unique per run) first. Its key is
+// the string partition key `id`, or `keys`: [[name, "S" | "N"], ...] (partition key, then an optional sort key).
+// `seed` (optional): items that the harness puts first, which the output must not show (proves the query or filter).
 // `secretName` (optional): the example creates a secret with this name; the harness makes it unique per run and cleans up.
 // `output` (optional, default "payload"): the property that the output Debug node shows.
 // `check(value)`: asserts that property, which is what the output Debug node shows.
@@ -36,6 +39,27 @@ const expected = {
   "dynamodb/examples/01-put-and-get.json": {
     tableName: "example",
     check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
+  },
+  "dynamodb/examples/02-update-item.json": {
+    tableName: "example",
+    check: (payload) => assert.deepEqual(payload.Attributes, { id: "42", name: "updated", count: 2 }),
+  },
+  "dynamodb/examples/03-query.json": {
+    tableName: "readings",
+    keys: [
+      ["deviceId", "S"],
+      ["ts", "N"],
+    ],
+    seed: [{ deviceId: { S: "sensor-1" }, ts: { N: "1699999999" }, temp: { N: "20" } }], // before the range
+    check: (payload) => {
+      assert.deepEqual(payload.Items, [{ deviceId: "sensor-1", ts: 1700000000, temp: 21.5 }]);
+      assert.equal(payload.Count, 1);
+    },
+  },
+  "dynamodb/examples/04-scan.json": {
+    tableName: "example",
+    seed: [{ id: { S: "7" }, name: { S: "other" } }], // the filter drops it
+    check: (payload) => assert.deepEqual(payload.Items, [{ id: "42", name: "example" }]),
   },
   // The template: its first inject is Echo (its own runtime test covers the other injects).
   "example/examples/01-echo-and-get.json": {
@@ -66,11 +90,13 @@ for (const file of examples) {
       if (n.type === "aws3-config") Object.assign(n, { endpoint: t.endpoint ?? "", region: t.region });
     }
     if (want.tableName) {
+      const keys = want.keys ?? [["id", "S"]];
       const table = await t.createTable({
-        TableName: t.name(want.tableName),
-        KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
-        AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+        TableName: t.name(`${path.basename(file, ".json")}-${want.tableName}`), // one table for each example file
+        KeySchema: keys.map(([AttributeName], i) => ({ AttributeName, KeyType: i === 0 ? "HASH" : "RANGE" })),
+        AttributeDefinitions: keys.map(([AttributeName, AttributeType]) => ({ AttributeName, AttributeType })),
       });
+      for (const Item of want.seed ?? []) await t.ddb.send(new PutItemCommand({ TableName: table, Item }));
       const nodes = flows.filter((n) => n.table === want.tableName);
       assert.ok(nodes.length > 0, `no node uses table ${want.tableName}`);
       for (const n of nodes) n.table = table;
