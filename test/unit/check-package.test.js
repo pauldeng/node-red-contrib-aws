@@ -11,7 +11,7 @@ const SCRIPT = path.join(__dirname, "../../packages/core/test-kit/check-package.
 const CORE = "@pauldeng/node-red-contrib-aws";
 
 // A package with one node file that registers `type`. `pkg` replaces keys of the default package.json.
-function check(type, pkg) {
+function check(type, pkg, args = []) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "check-package-"));
   try {
     mkdirSync(path.join(dir, "nodes"));
@@ -37,7 +37,7 @@ function check(type, pkg) {
       peerDependencies: { [CORE]: "^0.1.0" },
     };
     writeFileSync(path.join(dir, "package.json"), JSON.stringify({ ...base, ...pkg }));
-    const r = spawnSync(process.execPath, [SCRIPT, dir], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [SCRIPT, ...args, dir], { encoding: "utf8" });
     return { status: r.status, fails: r.stdout.split("\n").filter((l) => l.startsWith("FAIL")) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -52,6 +52,15 @@ test("core in dependencies fails, also when it is in peerDependencies", () => {
   const { status, fails } = check("aws3-x", { dependencies: { [CORE]: "0.1.0" } });
   assert.equal(status, 1);
   assert.deepEqual(fails, [`FAIL PEER ${CORE} is in dependencies: move it to peerDependencies`]);
+});
+
+test("a file: core in devDependencies warns, and fails with --release", () => {
+  const pkg = { devDependencies: { [CORE]: "file:../core.tgz" } };
+  assert.deepEqual(check("aws3-x", pkg), { status: 0, fails: [] });
+  assert.deepEqual(check("aws3-x", pkg, ["--release"]), {
+    status: 1,
+    fails: [`FAIL DEV ${CORE} in devDependencies is file:../core.tgz: use the registry version before a release`],
+  });
 });
 
 test("a service package without the core peer fails", () => {

@@ -2,10 +2,8 @@
 // Where runtime tests send AWS calls (docs/TESTING.md): `real` AWS, a `local` LocalStack container, or `none`.
 // Tests never start a container or read AWS env vars; they call startTarget() and pass t.childEnv to startNodeRed.
 // CLI: `node test/helpers/aws-target.js pull` | `sweep [--run-id <id>] [--delete]`.
-const { execFile, spawnSync } = require("node:child_process");
-const { promisify } = require("node:util");
-const { setTimeout: delay } = require("node:timers/promises");
-const { randomBytes, randomUUID } = require("node:crypto");
+const { spawnSync } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
 const {
   DynamoDBClient,
   CreateTableCommand,
@@ -21,11 +19,12 @@ const {
   ListSecretsCommand,
 } = require("@aws-sdk/client-secrets-manager");
 
-// Owner decision: the moving tag, not a digest. Each start logs the resolved digest and version for traceability.
-const IMAGE = "localstack/localstack:latest";
+const {
+  startLocalStack: kitStartLocalStack,
+  LOCALSTACK_IMAGE: IMAGE,
+} = require("@pauldeng/node-red-contrib-aws/test-kit");
 const SKIP_MESSAGE = "set LOCALSTACK_AUTH_TOKEN or AWS_TEST_REAL=1";
 const LOCAL_REGION = "us-east-1";
-const run = promisify(execFile);
 
 // A run id is 8 random lowercase hex chars per startTarget() call, never set from outside, so two runs almost never share resource
 // names. Every resource name is `nrtest-<runId>-<name>`, so the IAM policy `nrtest-*` still matches.
@@ -82,108 +81,9 @@ function adminClients({ endpoint, region }) {
   return { ddb: new DynamoDBClient(cfg), sm: new SecretsManagerClient(cfg) };
 }
 
-// One line per start: the image digest and LocalStack version that ran. Never the token.
-async function logVersion(container, endpoint, healthVersion) {
-  let digest = "unknown digest";
-  let version = healthVersion;
-  try {
-    const { stdout } = await run("docker", ["image", "inspect", "--format", "{{index .RepoDigests 0}}", IMAGE]);
-    digest = stdout.trim();
-    const res = await fetch(`${endpoint}/_localstack/info`, { signal: AbortSignal.timeout(2000) });
-    version = (await res.json()).version ?? version;
-  } catch {
-    // diagnostics only
-  }
-  console.error(`LocalStack ${container}: ${digest} version ${version ?? "unknown"}`);
-}
-
-// `signal` (optional) cancels the start: the readiness poll stops and the container is removed before this throws.
-async function startLocalStack(token, { timeoutMs = 120_000, signal } = {}) {
-  const container = `localstack-test-${randomUUID().slice(0, 8)}`;
-  const redact = (s) => (token ? s.replaceAll(token, "***") : s);
-  // No --rm: a crashed container keeps its logs. Teardown is `stop --time 5`, then `rm -f -v`, once.
-  let stopping;
-  const stop = () =>
-    (stopping ??= (async () => {
-      try {
-        await run("docker", ["stop", "--time", "5", container]);
-      } finally {
-        await run("docker", ["rm", "-f", "-v", container]);
-      }
-    })());
-  try {
-    // `-e LOCALSTACK_AUTH_TOKEN` without a value: docker reads it from the env below, never from argv.
-    // No signal here: killing the docker client between create and start can leave a container that nothing removes.
-    await run(
-      "docker",
-      [
-        "run",
-        "-d",
-        "--name",
-        container,
-        "-e",
-        "LOCALSTACK_AUTH_TOKEN",
-        "-e",
-        "SERVICES=dynamodb,secretsmanager,sts",
-        "-p",
-        "127.0.0.1:0:4566",
-        IMAGE,
-      ],
-      { env: { ...process.env, LOCALSTACK_AUTH_TOKEN: token } },
-    );
-  } catch (err) {
-    try {
-      await run("docker", ["rm", "-f", "-v", container]); // a failed `run` can leave a created container
-    } catch {
-      // no container to remove
-    }
-    // Redact the error itself before it becomes the cause: message, cmd, stdout and stderr can hold the token.
-    for (const key of ["message", "cmd", "stdout", "stderr"])
-      if (typeof err[key] === "string") err[key] = redact(err[key]);
-    throw new Error(`docker run failed: ${err.stderr || err.message}`, { cause: err });
-  }
-  try {
-    signal?.throwIfAborted(); // the container exists now: the catch below removes it
-    const { stdout } = await run("docker", ["port", container, "4566"]);
-    const endpoint = `http://${stdout.trim().split("\n")[0]}`;
-    const deadline = Date.now() + timeoutMs;
-    let last;
-    for (;;) {
-      try {
-        const res = await fetch(`${endpoint}/_localstack/health`, {
-          signal: AbortSignal.any([AbortSignal.timeout(2000), ...(signal ? [signal] : [])]),
-        });
-        const body = res.ok ? await res.json() : await res.body?.cancel();
-        const up = (name) => ["available", "running"].includes(body?.services?.[name]);
-        if (up("dynamodb") && up("secretsmanager")) {
-          await logVersion(container, endpoint, body.version);
-          return { container, endpoint, stop };
-        }
-        last = new Error(body ? "services not available yet" : `HTTP ${res.status}`);
-      } catch (err) {
-        signal?.throwIfAborted();
-        last = err;
-      }
-      if (Date.now() > deadline) throw new Error(`LocalStack not ready at ${endpoint}`, { cause: last });
-      await delay(250, undefined, { signal }); // allow-timer: process-boundary readiness poll; LocalStack has no ready event
-    }
-  } catch (err) {
-    if (!signal?.aborted) {
-      try {
-        const { stdout, stderr } = await run("docker", ["logs", "--tail", "50", container]);
-        console.error(`LocalStack ${container} logs:\n${redact(stdout + stderr)}`);
-      } catch {
-        // no logs to show
-      }
-    }
-    try {
-      await stop();
-    } catch {
-      // report the start failure, not the cleanup failure
-    }
-    throw err;
-  }
-}
+// Every service the repo's runtime and e2e tests use. The kit waits until each one is available.
+const SERVICES = ["dynamodb", "secretsmanager", "sts"];
+const startLocalStack = (token, opts) => kitStartLocalStack(token, { services: SERVICES, ...opts });
 
 async function startTarget({ env = process.env } = {}) {
   const { mode, region } = selectMode(env);

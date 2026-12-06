@@ -52,6 +52,7 @@ This package has the `aws3-config` node and the `registerService` function for s
 - Close: a client that fails to destroy or release no longer stops the other clients or the close callback.
 - An array key such as `"01"` is not an index: the rule for a fixed `length` applies only to canonical indices.
 - Faster: the field mapping is prepared at start, `normalize` converts the response in one pass, and the first inner error code is found without reading the others.
+- The test kit has `startLocalStack` and `LOCALSTACK_IMAGE`. A service package in another repository can run its runtime tests against LocalStack in Docker. It refuses to start with `NODE_DEBUG=child_process`, because Node would log the token.
 - The test kit: `waitForStatus` waits only for a new status, not the status that Node-RED replays on subscribe. Waits use events.
 - Fixed: a service node frees its concurrency slot before it sends the message on. A message that comes back into the node at once is no longer rejected. With `queueLimit` 0, a rejected message no longer logs a full queue and an empty queue.
 - The test route answers `BUSY` with a different message when 4 tests are running in total.

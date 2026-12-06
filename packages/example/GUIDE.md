@@ -32,6 +32,20 @@ Start from `package.json` of the example. Remove `"private": true`. Then obey th
 - Set the `node-red` keyword. Set `node-red.version` to `>=5.0.0` and `node-red.nodes` to the entry files. Set `engines.node` to `>=24`.
 - Set `repository`, `bugs`, and `homepage` to your repository. Npm provenance needs `repository`.
 
+## Install the core package
+
+The core package is a peer and a dev dependency. When the core package is in the npm registry, `npm install` installs it.
+
+If the core package is not in the registry (for example, before its first release, or to test a core change), install it from a tarball:
+
+1. In the core repository, run `npm pack -w packages/core`. It makes `pauldeng-node-red-contrib-aws-<version>.tgz`.
+2. In your package, set the dev dependency to the file: `npm install --save-dev /path/to/pauldeng-node-red-contrib-aws-<version>.tgz`. `package.json` then has `"@pauldeng/node-red-contrib-aws": "file:/path/to/...tgz"` in `devDependencies`. Keep the caret range in `peerDependencies`.
+3. Run `npm install`. It works again and again, and it writes `package-lock.json`. Do not use `npm install --no-save`: the next `npm install` removes the core package.
+
+A `file:` dependency and its lockfile work only on your computer. Before you push to CI or publish, set the dev dependency back to the exact version from the registry. Then delete `package-lock.json` and `node_modules`, and run `npm install`: npm can keep the `file:` entry in an old lockfile. Make sure that `grep -n "\.tgz" package-lock.json` finds nothing.
+
+`npm install` can show advisories for dev dependencies (Node-RED and Playwright). `npm run audit` uses `--omit=dev`, so it checks only the packages that a user installs. Advisories for dev dependencies do not fail the gate. Update the dev dependencies when a fix is available.
+
 ## SDK version management
 
 The example has no `@aws-sdk/*` dependency. Its stand-in client `lib/example-client.js` has the shape of an SDK v3 client. When you replace it with `@aws-sdk/client-<service>`, obey these rules.
@@ -42,7 +56,7 @@ Pin each `@aws-sdk/client-*` package to the exact version of the `@aws-sdk/crede
 
 1. Read the version from the core package that is installed in your project, not from the registry (the registry can give another version):
    `node -p "require('@pauldeng/node-red-contrib-aws/package.json').dependencies['@aws-sdk/credential-providers']"`
-2. Add the client with that exact version: `npm install --save-exact @aws-sdk/client-<service>@<version>`.
+2. Add the client with that exact version: `npm install --save-exact @aws-sdk/client-<service>@<version>`. This command needs an installed core package (refer to "Install the core package").
 3. Run `npm ls @aws-sdk/core --all --parseable`. Make sure that it shows one path that ends in `node_modules/@aws-sdk/core`. Two paths mean two copies, also when the two copies have the same version.
 
 A different version can cost install size. When the `@aws-sdk/core` range of your client does not accept the `@aws-sdk/core` of core, npm installs a second copy. The client still works with the credentials of the core package, because core never uses `instanceof` on an SDK class.
@@ -109,19 +123,45 @@ Each operation has exactly one of `command` or `run`.
 
 `run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is the output property (`msg.payload` by default) as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background. The `listItems` operation of the example shows the pattern.
 
+Some responses have a stream, for example `Body` of the S3 `GetObject`. `normalize` does not read streams, and a stream cannot go into a message. Use `run` and read the stream to the end before you return. The whole body goes into memory, so set a size limit: a large object can stop the Node-RED process. The bucket is a destination key, so `validate` locks it (refer to "Destination keys"):
+
+```js
+const MAX_BYTES = 10 * 1024 * 1024;
+function requireBucket(config) {
+  if (typeof config.bucket !== "string" || config.bucket === "")
+    throw new AwsNodeError("INVALID_CONFIG", "Bucket is required");
+  if (config.allowOverride === true) throw new AwsNodeError("INVALID_CONFIG", "Override is not allowed for the bucket");
+}
+// in spec.operations:
+getObject: {
+  fields: { bucket: "Bucket", key: "Key" },
+  validate: requireBucket,
+  run: async ({ client, input, signal }) => {
+    const { Body, ...rest } = await client.send(new GetObjectCommand(input), { abortSignal: signal });
+    if (!(rest.ContentLength <= MAX_BYTES)) {
+      Body.destroy(); // close the connection without reading the body
+      throw new AwsNodeError("TOO_LARGE", `The object is larger than ${MAX_BYTES} bytes`);
+    }
+    return { ...normalize(rest), Body: Buffer.from(await Body.transformToByteArray()) };
+  },
+},
+```
+
 The `input` is a copy of the input property (`msg.payload` by default). If it is missing or `null`, `input` is `{}`. If it is not a plain object, the message fails with `INVALID_INPUT`. The `config` is the saved properties of the node.
 
 Each operation can also have these keys:
 
-- `fields`: an object that maps a node property to an input key, for example `{ itemId: "ItemId" }` in the example. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. A node property that is set and is not a string gives `INVALID_CONFIG` at start, so the editor validator of this property must accept only a string (or an unset value). If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation. Make a field for each input key that names a resource (a table, a secret, a bucket, a queue). A key that chooses where the request goes needs more: refer to "Destination keys".
+- `fields`: an object that maps a node property to an input key, for example `{ itemId: "ItemId" }` in the example. The core package fills the input key from the node property. It fills only a key that is `undefined` in the input. It fills only when the node property is a non-empty string. A node property that is set and is not a string gives `INVALID_CONFIG` at start, so the editor validator of this property must accept only a string (or an unset value). If the input has another value for the key, the message fails with `INVALID_INPUT` (the resource lock), unless the node has `allowOverride`. Fields belong to one operation, so a hidden field never reaches another operation. Make a field for each input key that names a resource (a table, a secret, a queue name). A key that chooses where the request goes needs more: refer to "Destination keys".
 - `validate(config)`: synchronous. It runs one time when the node starts. If it returns a promise, the node latches `INVALID_CONFIG`. If it throws an `AwsNodeError`, the node latches the error. The node shows the code in a red ring at once. Each message then fails with this error. Use `validate` for checks of your own properties. Imported flows do not run the editor validators, so the runtime must check the values. The example validates `maxPages` with `parseNumber`.
 
 ### Destination keys
 
-Some input keys choose where a request goes. Examples are the SQS `QueueUrl`, an ARN, and an input key that holds a bucket or an account. The SDK can send the request to the host or the account that such a value names. Then a message can send its data to a destination that the user did not configure. The endpoint of `aws3-config` does not prevent this. For each destination key, do one of these:
+Some input keys choose where a request goes. Examples are the SQS `QueueUrl`, an ARN, the S3 `Bucket`, and an input key that holds an account. A bucket is a destination, because a message could write data to a bucket of another account. The SDK can send the request to the host or the account that such a value names. Then a message can send its data to a destination that the user did not configure. The endpoint of `aws3-config` does not prevent this. For each destination key, do one of these:
 
 - Lock it with `fields`, and require the node property. In `validate`, throw `INVALID_CONFIG` when the property is not a non-empty string, and when `allowOverride` is `true`. Then an empty property or Override cannot let a message choose the destination. Do it in `validate`, because an imported flow skips the editor. In the editor, hide the Override row for the operation.
 - If the node cannot have a property for the key, reject the key in `run`: throw `INVALID_INPUT` when the input has the key.
+
+`allowOverride` is one switch for all the fields of the node. When an operation locks a destination, Override is off for that node, also for its other fields. A flow with `allowOverride: true` then fails at start with `INVALID_CONFIG`, and the user must clear Override. If the Override row is hidden, the user cannot clear it in the editor: show the row when the saved value is `true`, or tell the user in the help to edit the flow JSON. If each `fields` key of the node is a destination key, hide the Override row for all operations, and keep `allowOverride` in `defaults` with the default `false`. A key that names a resource and does not choose a destination (for example the S3 `Key` in a locked bucket) stays a normal field.
 
 Never let Override apply to a destination key. Write a runtime test that proves that a message cannot change the destination: a message with another value fails, and the request goes only to the destination of the node. For SQS:
 
@@ -171,7 +211,7 @@ Start from `nodes/aws3-example.html`. It is the template `templates/service-node
 - Make a validator for an option only when the selected operation uses the option. The runtime does the same. A hidden row must not block a deploy.
 - Write each validator for the saved state. Use the open dialog only when it is open, because its controls can differ from `this` until the user saves.
 - For a checkbox, set it with `prop("checked", this.option === true)`. Node-RED checks a checkbox for each saved value that is not empty, also for the string `"false"`.
-- Write the help text in the same file. List each operation, its input keys, and a link to the AWS API reference. The link has the form `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`. If an operation has no input key, write "Input: none". List the error codes.
+- Write the help text in the same file. List each operation, its input keys, and a link to the AWS API reference. Most links have the form `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`, but some services differ (S3: `https://docs.aws.amazon.com/AmazonS3/latest/API/API_<Operation>.html`). Open each link to make sure that it works. If an operation has no input key, write "Input: none". List the error codes.
 - Use the same rules in the editor and in the runtime. For `timeout`, the range is 1 to 900.
 - Keep the core properties of the template: `maxConcurrent`, `queueLimit`, `inProp`, `outProp`, `allowOverride` (only if an operation has `fields`), `credSource`, and `profile` in `defaults`, with their default values and the same validators. Declare the `credentials` `accessKeyId` (text), `secretAccessKey` (password), and `sessionToken` (password) next to `defaults`. Do not put them in `defaults`.
 - Keep the rows of the template with these ids: `node-input-maxConcurrent`, `node-input-queueLimit`, `node-input-inProp`, `node-input-outProp`, `node-input-allowOverride` (the row has the class of the resource row, so that it shows with the resource), `node-input-credSource`, `node-input-profile`, `node-input-accessKeyId`, `node-input-secretAccessKey`, and `node-input-sessionToken`. Show the profile row only for `credSource` `profile`, and the three key rows only for `keys`. In `oneditprepare`, make the two property fields `typedInput({ types: ["msg"] })`.
@@ -196,27 +236,96 @@ Use a real Node-RED. Do not mock the core package. The test kit of the core pack
 
 ### Test tiers
 
-| Tier    | Folder                      | Checks                                                       | Needs                                             | Command                 |
-| ------- | --------------------------- | ------------------------------------------------------------ | ------------------------------------------------- | ----------------------- |
-| check   | none                        | Package metadata, the tarball, editor contract, async style  | Nothing                                           | `npm run check`         |
-| unit    | `test/unit`                 | Pure logic: validators, helpers, sanitizers                  | Nothing                                           | `npm run test:unit`     |
-| runtime | `test/runtime`              | Node behavior in a real Node-RED with the test kit           | The example: nothing. A real package: refer below | `npm run test:runtime`  |
-| e2e     | `test/e2e`                  | The editor dialog, the validators, the help in a real editor | Playwright Chromium                               | `npm run test:e2e`      |
-| cover   | `test/unit`, `test/runtime` | The unit and the runtime tiers with coverage limits          | Same as runtime                                   | `npm run test:coverage` |
+| Tier    | Folder                      | Checks                                                       | Needs                                            | Command                 |
+| ------- | --------------------------- | ------------------------------------------------------------ | ------------------------------------------------ | ----------------------- |
+| check   | none                        | Package metadata, the tarball, editor contract, async style  | Nothing                                          | `npm run check`         |
+| unit    | `test/unit`                 | Pure logic: editor validators, helpers, sanitizers           | Nothing                                          | `npm run test:unit`     |
+| runtime | `test/runtime`              | Node behavior in a real Node-RED with the test kit           | The example: nothing. A real package: LocalStack | `npm run test:runtime`  |
+| e2e     | `test/e2e`                  | The editor dialog, the validators, the help in a real editor | Playwright Chromium                              | `npm run test:e2e`      |
+| cover   | `test/unit`, `test/runtime` | The unit and the runtime tiers with coverage limits          | Same as runtime                                  | `npm run test:coverage` |
+
+The unit tests of a real package test the editor validators with `loadEditorDef` and a fake `$`, and the helpers that your node file exports (for example a sanitizer). The runtime tests test the operations.
 
 The runtime tests of the example use the stand-in client, so they need no AWS. A real package adds runtime tests against the AWS service:
 
-- Use LocalStack by default. Set `endpoint` of `aws3-config` to the LocalStack URL. Give any non-empty `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `env` of `startNodeRed`.
-- Use real AWS only when LocalStack does not support the service or the behavior. Use a test account and an IAM user with only the actions of the tests.
-- Skip a test when its target is not set, and show the reason. In CI, a missing target must fail, not skip.
+- Use LocalStack by default. Use real AWS only when LocalStack does not support the service or the behavior. Use a test account and an IAM user with only the actions of the tests.
 - Send a message that fails, and check `msg.error.code`. Test the time limit, a close during a call, and the resource lock.
 - Wait for events. Do not wait for a fixed time.
+
+### Run tests against LocalStack
+
+`startLocalStack` of the test kit starts a LocalStack container with Docker, waits until the services are available, and gives the endpoint. LocalStack needs the environment variable `LOCALSTACK_AUTH_TOKEN`. Do not print it or write it in a file. Pass it from the environment.
+
+```js
+const { test, before, after } = require("node:test");
+const path = require("node:path");
+const { startLocalStack, startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
+
+const root = path.join(__dirname, "../..");
+const TOKEN = process.env.LOCALSTACK_AUTH_TOKEN;
+// No token: skip and show the reason. In CI, a missing token is an error, not a skip.
+if (!TOKEN && process.env.CI) throw new Error("CI needs LOCALSTACK_AUTH_TOKEN");
+const skip = TOKEN ? false : "set LOCALSTACK_AUTH_TOKEN to run the LocalStack tests";
+
+const stack = new AsyncDisposableStack();
+let ls, nr;
+before(async () => {
+  if (skip) return;
+  ls = await startLocalStack(TOKEN, { services: ["s3"] });
+  stack.defer(ls.stop); // removes the container, also when a test fails
+  // LocalStack accepts any key. The child process never gets the token or the keys of your shell.
+  nr = await startNodeRed({
+    packageDir: root,
+    env: { AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test", AWS_REGION: "us-east-1" },
+  });
+  stack.defer(nr.stop);
+});
+after(() => stack.disposeAsync());
+
+test("putObject then getObject", { skip }, async () => {
+  const CONFIG = { id: "cfg", type: "aws3-config", region: "us-east-1", endpoint: ls.endpoint, credMode: "chain" };
+  // ... register the wait for the Debug node, deploy a flow with CONFIG, inject, then await the wait
+});
+```
+
+- Set `endpoint` of the `aws3-config` node to `ls.endpoint`. The endpoint is `http://127.0.0.1:<port>`. For S3, use this IP address, not `localhost`: with a host name, the SDK puts the bucket in the host name, and LocalStack cannot route the request. Core has no path-style option.
+- Give each resource a name that is unique for the run, for example with `randomBytes(4).toString("hex")`. Delete the resources that your test makes, or let `ls.stop` remove the container.
+- To run one file, run `node --test test/runtime/<file>.test.js` with the token in the environment. Each file starts its own container.
+- To deploy the example flow against LocalStack, read the file, set `endpoint` of its `aws3-config` node to `ls.endpoint`, and deploy it. Do not change the file.
+
+### Test the time limit and a close with an AWS client
+
+The example uses `DelayMs` of its stand-in client for a slow call. A real client has no delay. Point an `aws3-config` node at a local server that accepts connections and never answers. Close the sockets in `after`:
+
+```js
+const net = require("node:net");
+const { once } = require("node:events");
+
+const sockets = new Set();
+const hole = net.createServer((socket) => {
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+});
+let endpoint;
+before(async () => {
+  hole.listen(0, "127.0.0.1");
+  await once(hole, "listening");
+  endpoint = `http://127.0.0.1:${hole.address().port}`;
+});
+after(async () => {
+  for (const socket of sockets) socket.destroy();
+  hole.close();
+  await once(hole, "close");
+});
+```
+
+Start Node-RED with the dummy keys of the LocalStack example. The test kit removes the AWS keys of your shell. Without keys, the SDK fails with `CredentialsProviderError` before it connects, and the test gets no `TIMEOUT`. A node with `timeout: 1` on this endpoint fails with `TIMEOUT`. For the close test, wait until the server gets the connection (the `connection` event), then deploy a flow without the node. This test needs no LocalStack, so do not skip it.
 
 The e2e tests need Chromium one time: `npx playwright install chromium`. They have their own `playwright.config.js`. Look at the screenshots before you claim a visual result.
 
 ### Coverage targets
 
-The `test:coverage` script of the example measures `nodes/` and `lib/`. It fails below 98 % lines, 96 % branches, and 98 % functions. Keep the limits of a real package at the measured values minus 2 points. The editor scripts in the HTML files are not in the report. The e2e tests gate them.
+The `test:coverage` script of the example measures `nodes/` and `lib/`. It fails below 98 % lines, 96 % branches, and 98 % functions. Keep the limits of a real package at the measured values minus 2 points. Do not write a guard for a value that the SDK always gives (for example `Body` of a successful `GetObject`): the guard adds a branch that no test can reach. Cover each branch that the service can give, for example an empty list. The editor scripts in the HTML files are not in the report. The e2e tests gate them.
 
 ### The test kit
 
@@ -225,6 +334,7 @@ The kit is the subpath `@pauldeng/node-red-contrib-aws/test-kit`. The tests of t
 - `checkService({ nodeFile, htmlFile })`: loads the runtime file and the editor file, and fails if they disagree. It checks that the type names are equal, that the editor `operation` validator accepts each key of `spec.operations` and rejects an unknown key, and that `name`, `aws`, `operation`, `timeout`, and each `fields` property are in `defaults`. If the package has one core property, it must have all of them (with the default values, the credentials outside `defaults`, and the row ids of the template). A relative path is relative to the current directory.
 - `loadEditorDef(htmlFile, $)`: runs the editor script with a fake `RED` and returns the node definition. `$` is an optional fake jQuery. Use it to test your own validators and `oneditprepare`.
 - `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns helpers, for example `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
+- `startLocalStack(token, { services, timeoutMs, signal })`: starts a LocalStack container on a free port of `127.0.0.1` and waits until each service of `services` (for example `["s3"]`) is available. It returns `{ container, endpoint, stop }`. Call `stop` in `after`: it removes the container. The token goes to Docker in the environment, never in the arguments, and the logs hide it. `LOCALSTACK_IMAGE` is the image name, for `docker pull`. Refer to "Run tests against LocalStack".
 - `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Pass what the child process needs in `env` of `startNodeRed`.
 
 ### The checker
@@ -233,7 +343,7 @@ The core package has the command `node-red-aws-check [--release] [package-dir]`.
 
 - The package check: the metadata of `package.json` and the files of the tarball. It fails when the core package is in `dependencies` or not in `peerDependencies`, and when `engines.node` is not `>=24`.
 - The editor contract check: the editor file has a template, a help, `defaults`, unique ids, and no secret in `defaults`. It does not compare the operations or the credentials of the runtime and the editor. `checkService` in a runtime test does that.
-- The async-style check on `nodes/`, `lib/`, and `test/`: `async` and `await` only, no promise chains, no `new Promise`, `Promise.resolve`, or `Promise.withResolvers`, and no wait for a fixed time. There is no exception: a wait uses an event (`await once(emitter, name)`).
+- The async-style check on `nodes/`, `lib/`, and `test/`: `async` and `await` only, no promise chains, no `new Promise`, `Promise.resolve`, or `Promise.withResolvers`, and no wait for a fixed time. There is no exception for promises: a wait uses an event (`await once(emitter, name)`). Do not wait for a fixed time. The checker accepts a timer only on a line with the comment `// allow-timer: <reason>`, for a deadline. A service package does not need one: `startLocalStack` waits for LocalStack, and the test kit waits for Node-RED.
 
 With `--release`, a private package fails. Use it before you publish.
 
@@ -246,7 +356,7 @@ The kit does not test the tarball. Do that in "Publish the package".
 - Keep `permissions: { contents: read }`.
 - Pin each action to a commit SHA, with the version in a comment.
 - Run the check, the tests, the coverage, the e2e tests, and the audit.
-- For LocalStack tests, add the secret `LOCALSTACK_AUTH_TOKEN`. A pull request from a fork has no secret. Skip the job for it.
+- For LocalStack tests, add the repository secret `LOCALSTACK_AUTH_TOKEN`. The workflow gives it to the runtime and the coverage steps. A pull request from a fork has no secret, so the workflow does not run those steps for it. In all other runs, a missing secret fails the tests. The GitHub runners have Docker, so no service container is necessary.
 - Do not run tests against real AWS in CI.
 
 ## Publish the package

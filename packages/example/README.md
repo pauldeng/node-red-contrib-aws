@@ -14,11 +14,12 @@ The example does not call AWS. Its client `lib/example-client.js` is a stand-in 
 - [Checklist](CHECKLIST.md): the gates before a release, each with a check.
 - [Security](SECURITY.md): the security checks for a service package.
 - [Agent guide](AGENTS.md): the procedure for an AI assistant that builds a package from this template.
+- [Prompts](PROMPTS.md): prompts to give an AI assistant for each task.
 
 ## Make a service package in 6 steps
 
 1. **Copy.** Copy this folder to a new, empty repository. The folder becomes the repository root. `.github/workflows/ci.yml` runs only at the root. `.gitignore` keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.
-2. **Rename.** Apply the rename map below. Remove `"private": true` from `package.json`.
+2. **Rename and install.** Apply the rename map below. Remove `"private": true` from `package.json`. Run `npm install`. If the core package is not in the npm registry yet, install it from a tarball first (refer to "Install the core package" in the [guide](GUIDE.md)).
 3. **Replace the client.** Delete `lib/example-client.js` and its unit test `test/unit/example-client.test.js`. Add `@aws-sdk/client-<service>` with the exact version that the guide gives (refer to "SDK version management" in the [guide](GUIDE.md)). Import the client and the command classes from it. Write unit tests for your own helpers.
 4. **Map the operations.** In `nodes/aws3-<service>.js`, write one entry in `operations` for each AWS operation. Use `command` for one SDK call. Use `run` for pages or more calls. Add `fields` for each input key that names a resource. Lock each destination key (refer to "Destination keys" in the [guide](GUIDE.md)). Then write the same keys in the `OPERATIONS` table of `nodes/aws3-<service>.html`, the help text, the example flow, and the tests.
 5. **Search for the template names.** Run the search below. It must find nothing.
@@ -41,7 +42,7 @@ Replace these identifiers in the text of all files. Do not replace the word `exa
 
 | Find                                                                                          | Replace with                                                                                        |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@pauldeng/node-red-contrib-aws-example`                                                      | `@<your-scope>/node-red-contrib-aws-<service>`                                                      |
+| `@pauldeng/node-red-contrib-aws-example`                                                      | `@<your-scope>/node-red-contrib-aws-<service>`, with your own npm scope                             |
 | `aws3-example` (type, file names, icon, row classes such as `aws3-example-itemId`)            | `aws3-<service>`, for example `aws3-sqs`                                                            |
 | `01-echo-and-get.json`                                                                        | `01-<first-operation>.json`                                                                         |
 | `"example"` and `"example "` in `paletteLabel` and `label` of the editor file                 | The short name of the service, for example `"sqs"`                                                  |
@@ -52,10 +53,10 @@ Replace these identifiers in the text of all files. Do not replace the word `exa
 | `repository.directory` in `package.json`                                                      | Remove it: your package is the root of its repository                                               |
 | `LICENSE`                                                                                     | Keep the existing copyright line and notice. Add a line `Copyright (c) <year> <your name>` under it |
 
-The search of step 5 includes files that git does not track yet. It does not search the documents, so their text "for example" and the template names in this README do not match:
+The search of step 5 includes files that git does not track yet. `-s` hides the error for a folder that your package does not have, for example `lib`. It does not search the documents, so their text "for example" and the template names in this README do not match:
 
 ```
-grep -rnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
+grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
 ```
 
 ## File map
@@ -77,18 +78,19 @@ grep -rnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01-
 | `CHECKLIST.md`                      | The gates before a release.                                                                                |
 | `SECURITY.md`                       | The security checks. Rewrite it as the security policy of your package.                                    |
 | `AGENTS.md`, `CLAUDE.md`            | The guide for AI assistants. `CLAUDE.md` only loads `AGENTS.md`.                                           |
+| `PROMPTS.md`                        | Prompts for an AI assistant: start a package, add an operation, LocalStack tests, review.                  |
 | `CHANGELOG.md`, `LICENSE`           | The change log and the license.                                                                            |
 
 ## Commands
 
 Run these commands in the package folder. In this monorepo, add `-w packages/example` and run them at the root.
 
-| Command                 | What it does                                                                       |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `npm run check`         | Runs `node-red-aws-check`: package metadata, editor contract, and async style.     |
-| `npm test`              | Runs the check, the unit tests, and the runtime tests.                             |
-| `npm run test:unit`     | Runs the unit tests.                                                               |
-| `npm run test:runtime`  | Runs the runtime tests in a real Node-RED. The example needs no AWS.               |
-| `npm run test:coverage` | Runs the unit and the runtime tests with coverage. It fails below the limits.      |
-| `npm run test:e2e`      | Runs the editor tests in Chromium. Run `npx playwright install chromium` one time. |
-| `npm run audit`         | Runs `npm audit --omit=dev`. It fails for an advisory at any level.                |
+| Command                 | What it does                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`         | Runs `node-red-aws-check`: package metadata, editor contract, and async style.                                                |
+| `npm test`              | Runs the check, the unit tests, and the runtime tests.                                                                        |
+| `npm run test:unit`     | Runs the unit tests.                                                                                                          |
+| `npm run test:runtime`  | Runs the runtime tests in a real Node-RED. The example needs no AWS. A real package needs Docker and `LOCALSTACK_AUTH_TOKEN`. |
+| `npm run test:coverage` | Runs the unit and the runtime tests with coverage. It fails below the limits.                                                 |
+| `npm run test:e2e`      | Runs the editor tests in Chromium. Run `npx playwright install chromium` one time.                                            |
+| `npm run audit`         | Runs `npm audit --omit=dev`. It fails for an advisory at any level.                                                           |

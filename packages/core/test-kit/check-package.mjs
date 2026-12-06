@@ -108,6 +108,10 @@ if ([...registered].some((t) => t !== "aws3-config")) {
     ? pass("PEER", `${CORE} ${pkg.peerDependencies[CORE]} in peerDependencies`)
     : fail("PEER", `${CORE} must be in peerDependencies`);
 }
+// A local tarball of core (before core is in the registry) works only on this computer and must not be released.
+const devCore = pkg.devDependencies?.[CORE];
+if (typeof devCore === "string" && /^(file|link):/.test(devCore))
+  (release ? fail : warn)("DEV", `${CORE} in devDependencies is ${devCore}: use the registry version before a release`);
 
 // ---- examples (scorecard N02) -----------------------------------------------
 const exDir = join(dir, "examples");

@@ -33,7 +33,7 @@ Do each gate before a release. Each gate has a check. Report each gate as passed
 
 - [ ] A close during a call ends the call with no Catch message. Verify with: a runtime test
 - [ ] A redeploy makes a new node that works. Verify with: a runtime test that deploys twice
-- [ ] The time limit gives `TIMEOUT`. Verify with: a runtime test with a slow call (the example uses `DelayMs`)
+- [ ] The time limit gives `TIMEOUT`. Verify with: a runtime test with a slow call (the example uses `DelayMs`; an AWS client uses a local server that never answers, refer to the guide)
 
 ## Resource lock
 
@@ -53,6 +53,12 @@ Do each gate before a release. Each gate has a check. Report each gate as passed
 - [ ] The help lists each operation, its input keys, an AWS API link, and the error codes. Verify with: read the editor file
 - [ ] The dialog is correct in the light theme and in a dark theme. Verify with: the e2e screenshots
 - [ ] Save, close, and open keeps the values. Verify with: `npm run test:e2e`
+
+## Tests against the service
+
+- [ ] The runtime tests run against LocalStack (or real AWS, if LocalStack does not support the service) and pass. With no token they skip and show the reason. In CI, a missing token fails. Verify with: `npm run test:runtime` with `LOCALSTACK_AUTH_TOKEN`, and without it
+- [ ] No container remains after the tests. Verify with: `docker ps -a --filter name=localstack-test` shows none
+- [ ] `devDependencies` has the core version from the registry, not a `file:` path, and the lockfile has no tarball. Verify with: read `package.json`, and `grep -n "\.tgz" package-lock.json` finds nothing
 
 ## Examples
 

@@ -9,9 +9,9 @@ If this folder is still `packages/example` in the monorepo, you maintain the tem
 Ask the developer for these inputs. Do not guess them. Write the answers in your plan.
 
 1. The AWS service and its SDK package, for example `@aws-sdk/client-sqs`.
-2. The package name and the npm scope.
+2. The package name and the npm scope (the scope of the developer, not `@pauldeng`), and the repository URL.
 3. The operations. For each one: `command` (one SDK call) or `run` (pages or more calls).
-4. The input keys that name a resource (a table, a secret, a queue). Each one becomes a `fields` entry and the resource lock. Which of them choose where a request goes (destination keys, for example the SQS `QueueUrl`)? Lock them (GUIDE, "Destination keys").
+4. The input keys that name a resource (a table, a secret, a queue name). Each one becomes a `fields` entry and the resource lock. Which of them choose where a request goes (destination keys, for example the SQS `QueueUrl`, an ARN, or the S3 `Bucket`)? Lock them (GUIDE, "Destination keys").
 5. Your own node properties and their ranges, for example a page limit.
 6. Errors that can hold secret text or response data. They need a sanitizer.
 7. The test target: LocalStack (the default) or real AWS. Real AWS needs a test account and an IAM policy.
@@ -20,16 +20,16 @@ Ask the developer for these inputs. Do not guess them. Write the answers in your
 
 Do the steps in sequence. Do not start a step before the done-check of the step before it passes.
 
-| Step | Action                                                                                                                                 | Done when                                                                                                                                            |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Copy the folder to a new repository. Apply the rename map of the README. Remove `"private": true`.                                     | `npm install` passes.                                                                                                                                |
-| 2    | Replace `lib/example-client.js` and its unit test with `@aws-sdk/client-<service>`. Pin the version (GUIDE, "SDK version management"). | `npm ls @aws-sdk/core --all --parseable` shows one path that ends in `node_modules/@aws-sdk/core`. The search of step 5 of the README finds nothing. |
-| 3    | Write `operations` in `nodes/aws3-<service>.js`. Add `fields` for resources and `validate` for your own properties.                    | Node-RED loads the package with no `TypeError`. `npm run check` passes.                                                                              |
-| 4    | Write the `OPERATIONS` table, the rows, the validators, and the help in `nodes/aws3-<service>.html`.                                   | `npm run check` and the `checkService` runtime test pass. The help lists each operation, its input keys, an API link, and the codes.                 |
-| 5    | Write one example flow for each node in `examples/`.                                                                                   | The flow has a Catch node, no credentials, and no real resource name. A runtime test deploys it.                                                     |
-| 6    | Write the unit tests, the runtime tests (stand-in or LocalStack), and the e2e tests.                                                   | `npm test`, `npm run test:coverage`, and `npm run test:e2e` pass.                                                                                    |
-| 7    | Write `README.md`, `CHANGELOG.md`, and `SECURITY.md` for the users of the package.                                                     | Each file names your package and its operations.                                                                                                     |
-| 8    | Do each gate of the checklist.                                                                                                         | Each gate is passed, or you reported it as failed or not run.                                                                                        |
+| Step | Action                                                                                                                                                           | Done when                                                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Copy the folder to a new repository. Apply the rename map of the README. Remove `"private": true`. Install the core package (GUIDE, "Install the core package"). | `npm install` passes. `npm ls @pauldeng/node-red-contrib-aws` shows one copy.                                                                        |
+| 2    | Replace `lib/example-client.js` and its unit test with `@aws-sdk/client-<service>`. Pin the version (GUIDE, "SDK version management").                           | `npm ls @aws-sdk/core --all --parseable` shows one path that ends in `node_modules/@aws-sdk/core`. The search of step 5 of the README finds nothing. |
+| 3    | Write `operations` in `nodes/aws3-<service>.js`. Add `fields` for resources and `validate` for your own properties.                                              | Node-RED loads the package with no `TypeError`. `npm run check` passes.                                                                              |
+| 4    | Write the `OPERATIONS` table, the rows, the validators, and the help in `nodes/aws3-<service>.html`.                                                             | `npm run check` and the `checkService` runtime test pass. The help lists each operation, its input keys, an API link, and the codes.                 |
+| 5    | Write one example flow for each node in `examples/`.                                                                                                             | The flow has a Catch node, no credentials, and no real resource name. A runtime test deploys it.                                                     |
+| 6    | Write the unit tests, the runtime tests against LocalStack (GUIDE, "Run tests against LocalStack"), and the e2e tests.                                           | `npm test`, `npm run test:coverage`, and `npm run test:e2e` pass.                                                                                    |
+| 7    | Write `README.md`, `CHANGELOG.md`, and `SECURITY.md` for the users of the package.                                                                               | Each file names your package and its operations.                                                                                                     |
+| 8    | Do each gate of the checklist.                                                                                                                                   | Each gate is passed, or you reported it as failed or not run.                                                                                        |
 
 ## Hard rules
 

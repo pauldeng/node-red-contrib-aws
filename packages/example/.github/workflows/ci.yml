@@ -1,5 +1,6 @@
 # CI for a service package made from this template. GitHub runs it only at the root of a repository: inside the
-# monorepo (packages/example/.github) it is ignored. Commit package-lock.json, because npm ci needs it.
+# monorepo (packages/example/.github) it is ignored. Commit package-lock.json, because npm ci needs it. The lockfile
+# must have the core package from the registry, not a file: tarball.
 # No schedule trigger: a run starts on a push or a pull request only.
 name: CI
 on:
@@ -23,11 +24,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run test:unit
+      # The runtime tests start LocalStack with Docker (startLocalStack of the test kit). A pull request from a fork has
+      # no secrets (a Dependabot pull request too), so these steps do not run for it. In every other run, a missing secret fails the tests (CI=true).
       - run: npm run test:runtime
-        if: matrix.node == '24'
+        if: matrix.node == '24' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
+        env: { LOCALSTACK_AUTH_TOKEN: "${{ secrets.LOCALSTACK_AUTH_TOKEN }}" }
       # The unit and runtime tests once more, with the coverage limits of package.json.
       - run: npm run test:coverage
-        if: matrix.node == '26'
+        if: matrix.node == '26' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
+        env: { LOCALSTACK_AUTH_TOKEN: "${{ secrets.LOCALSTACK_AUTH_TOKEN }}" }
       - run: npm run audit
         if: matrix.node == '26'
   editor:
