@@ -24,6 +24,9 @@
     "sdk-client"
   ],
   "main": "index.js",
+  "bin": {
+    "node-red-aws-check": "test-kit/check.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./test-kit": "./test-kit/index.js",

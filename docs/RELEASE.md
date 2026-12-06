@@ -8,6 +8,8 @@ This guide shows how to publish the three packages to npm and to the Node-RED Fl
 | `@pauldeng/node-red-contrib-aws-dynamodb`        | `packages/dynamodb`        |
 | `@pauldeng/node-red-contrib-aws-secrets-manager` | `packages/secrets-manager` |
 
+`packages/example` is a private template. It is not released and is not in this table or in `release.yml`.
+
 The three packages have the same version (lockstep). One tag `vX.Y.Z` publishes all three. The workflow `.github/workflows/release.yml` publishes core first, then the two service packages.
 
 Releases use npm trusted publishing over OIDC. The workflow uses no npm token. Steps that only the owner can do are marked "Owner".
@@ -29,7 +31,7 @@ Run these commands on a clean checkout:
 ```
 npm ci
 npm run lint && npm run format:check
-npm run check
+npm run check && node scripts/check-workspaces.mjs --release
 npm run test:unit
 npm audit --omit=dev
 mise exec -- npm run test:pull
@@ -91,7 +93,7 @@ Do this for each of the three packages. On npmjs.com, open the package, then Set
 
 ## 6. Later releases
 
-1. Change the version in the three `package.json` files to the same new version. Change the peer range in the two service packages if the new core version needs it. Update `package-lock.json` with `npm install --package-lock-only`.
+1. Change the version in the three `package.json` files to the same new version. Change the peer range in the two service packages if the new core version needs it. Also change the core peer range and the core devDependency of `packages/example`, which is not released. Otherwise npm installs the old core from the registry for the example, and its tests run against the old core. Update `package-lock.json` with `npm install --package-lock-only`.
 2. Update the three CHANGELOG files.
 3. Make a pull request. Merge it after CI passes.
 4. Run the local verification (section 2) on `main`.
@@ -103,7 +105,7 @@ Do this for each of the three packages. On npmjs.com, open the package, then Set
    ```
 
 6. Owner: approve the `release` environment in the run of the workflow Release.
-7. The workflow accepts only a tag of the form `vX.Y.Z`. It checks that the tag equals the version of all three packages. Then it runs the gates: lint, format check, check, unit tests, `npm audit --omit=dev`, `npm pack --dry-run` for each package, runtime tests, and editor tests. It does not run `test:release` or `test:real`. Then it publishes core, dynamodb, and secrets-manager with provenance. Only one release run is active at a time.
+7. The workflow accepts only a tag of the form `vX.Y.Z`. It checks that the tag equals the version of all three packages. Then it runs the gates: lint, format check, `node scripts/check-workspaces.mjs --release` (the checker in release mode packs each published package and checks its tarball; the private workspaces must be exactly `packages/example`), the async-style check, unit tests, `npm audit --omit=dev`, runtime tests, and editor tests. It does not run `test:release` or `test:real`. Then it publishes core, dynamodb, and secrets-manager with provenance. Only one release run is active at a time.
 8. Check `npm view <package> version` for the three packages. Check that each npm page shows the provenance.
 
 ## 7. Node-RED Flow Library (Owner)

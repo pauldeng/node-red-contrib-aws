@@ -2,7 +2,7 @@
 
 npm workspaces monorepo: `packages/core` (config node `aws3-config` + public API `registerService`), and one package per AWS service built only on that API. Follow user instructions and existing authorization. Local completion does not require a commit or release.
 
-Type names (`aws3-*`), persisted fields, message shapes, error codes, and the core public API (`registerService`, `AwsNodeError`, `normalize`) are public contracts. Third-party service packages in other repos depend on them.
+Type names (`aws3-*`), persisted fields, message shapes, error codes, and the core public API (`registerService`, `AwsNodeError`, `normalize`, the test kit, the `node-red-aws-check` command) are public contracts. Third-party service packages in other repos depend on them.
 
 ## Commands
 

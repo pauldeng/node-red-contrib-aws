@@ -1,7 +1,12 @@
 <script type="text/javascript">
   (function () {
-    // The one table for the operation validator, the Operation select and the rows. Operation -> the rows it shows.
-    var OPERATIONS = { getCallerIdentity: [] };
+    // The one table for the operation validator, the Operation select and the rows. Keys: the keys of spec.operations.
+    // Values: the rows the operation shows. A row is a form-row with the class "aws3-example-<row>".
+    var OPERATIONS = { echo: [], getItem: ["item"], listItems: ["maxPages"] };
+    var ROWS = Array.from(new Set(Object.values(OPERATIONS).flat()));
+    var known = function (op) {
+      return typeof op === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, op);
+    };
     // The core properties (Read from ... Profile) have the same rules in every service editor. Keep them in step with
     // resolveServiceSettings in packages/core/lib/validate.js. Imported flows bypass these validators: core checks again.
     var ENV = /^\$\{[^}\s]+\}$/; // a whole-value ${NAME}: Node-RED replaces it at deploy
@@ -29,22 +34,49 @@
       var select = $("#node-input-credSource");
       return select.length ? select.val() : node.credSource;
     };
-    RED.nodes.registerType("aws3-sts", {
+    RED.nodes.registerType("aws3-example", {
       category: "AWS",
       color: "#C7D7F0",
       defaults: {
         name: { value: "" },
-        aws: { type: "aws3-config", required: true },
+        aws: { type: "aws3-config", required: true }, // core reads aws, operation, timeout, and the core properties
         operation: {
-          value: "getCallerIdentity",
+          value: "echo",
+          validate: known,
+        },
+        itemId: {
+          // the operation "fields" entry of getItem: { itemId: "ItemId" }
+          value: "",
           validate: function (v) {
-            return typeof v === "string" && Object.prototype.hasOwnProperty.call(OPERATIONS, v);
+            // Same rule as run.js: a set value must be a string. Only the operations that have the field are checked.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            return (
+              !known(op) ||
+              OPERATIONS[op].indexOf("item") === -1 ||
+              v === undefined ||
+              v === null ||
+              typeof v === "string"
+            );
+          },
+        },
+        maxPages: {
+          value: 10,
+          validate: function (v) {
+            // Same rule as parseNumber in nodes/aws3-example.js: an integer from 1 to 100. A hidden row never blocks.
+            var op = $("#node-input-operation").length ? $("#node-input-operation").val() : this.operation;
+            return !known(op) || OPERATIONS[op].indexOf("maxPages") === -1 || integerIn(1, 100)(v);
           },
         },
         maxConcurrent: { value: 10, validate: integerIn(1, 1000) },
         queueLimit: { value: 1000, validate: integerIn(0, 100000) },
         inProp: { value: "payload", validate: msgPath },
         outProp: { value: "payload", validate: msgPath },
+        allowOverride: {
+          value: false,
+          validate: function (v) {
+            return v === undefined || typeof v === "boolean";
+          },
+        },
         credSource: {
           value: "config",
           validate: function (v) {
@@ -64,7 +96,7 @@
           value: 30,
           validate: function (v) {
             if (v === undefined || v === null || v === "") return true;
-            if (typeof v !== "number" && typeof v !== "string") return false;
+            if (typeof v !== "number" && typeof v !== "string") return false; // the same rule as parseNumber: 1 to 900
             var n = Number(String(v).trim());
             return String(v).trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 900;
           },
@@ -75,14 +107,16 @@
         secretAccessKey: { type: "password" },
         sessionToken: { type: "password" },
       },
-      paletteLabel: "sts",
+      paletteLabel: "example",
       inputs: 1,
       outputs: 1,
-      icon: "white-globe.svg",
+      icon: "aws3-example.svg", // nodes/icons/aws3-example.svg
       label: function () {
-        return this.name || (this.operation ? "sts " + this.operation : "sts");
+        return this.name || (this.operation ? "example " + this.operation : "example");
       },
       oneditprepare: function () {
+        // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only true is on.
+        $("#node-input-allowOverride").prop("checked", this.allowOverride === true);
         // An empty saved value means payload at runtime. Show it, then make the widgets.
         ["inProp", "outProp"].forEach(function (name) {
           if (this[name] === undefined || this[name] === null || this[name] === "")
@@ -95,8 +129,8 @@
         if (this.credSource === undefined || this.credSource === null || this.credSource === "") source.val("config");
         else if (["config", "profile", "keys"].indexOf(this.credSource) === -1) source.val(null);
         function showCredentials() {
-          $(".aws3-sts-profile").toggle(source.val() === "profile");
-          $(".aws3-sts-keys").toggle(source.val() === "keys");
+          $(".aws3-example-profile").toggle(source.val() === "profile");
+          $(".aws3-example-keys").toggle(source.val() === "keys");
         }
         source.on("change", showCredentials);
         showCredentials();
@@ -106,12 +140,20 @@
         });
         // A missing or unknown saved value selects no option, so the open dialog shows the validator error.
         select.val(typeof this.operation === "string" ? this.operation : "");
+        function update() {
+          var op = select.val();
+          ROWS.forEach(function (row) {
+            $(".aws3-example-" + row).toggle(known(op) && OPERATIONS[op].indexOf(row) !== -1);
+          });
+        }
+        select.on("change", update);
+        update();
       },
     });
   })();
 </script>
 
-<script type="text/html" data-template-name="aws3-sts">
+<script type="text/html" data-template-name="aws3-example">
   <div class="form-row">
     <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
     <input type="text" id="node-input-aws" />
@@ -119,6 +161,15 @@
   <div class="form-row">
     <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
     <select id="node-input-operation"></select>
+  </div>
+  <div class="form-row aws3-example-item">
+    <label for="node-input-itemId"><i class="fa fa-tag"></i> Item</label>
+    <input type="text" id="node-input-itemId" placeholder="item ID, for example item-01" />
+  </div>
+  <div class="form-row aws3-example-maxPages">
+    <label for="node-input-maxPages"><i class="fa fa-files-o"></i> Max pages</label>
+    <input type="number" id="node-input-maxPages" min="1" max="100" step="1" placeholder="10" style="width: 80px" />
+    (1–100)
   </div>
   <div class="form-row">
     <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
@@ -154,6 +205,13 @@
     />
     waiting (0–100000)
   </div>
+  <div class="form-row aws3-example-item">
+    <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
+    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+      <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
+      <span>A message can use a different item.</span>
+    </span>
+  </div>
   <div class="form-row">
     <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
     <select id="node-input-credSource">
@@ -162,19 +220,19 @@
       <option value="keys">Access keys</option>
     </select>
   </div>
-  <div class="form-row aws3-sts-profile">
+  <div class="form-row aws3-example-profile">
     <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
     <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
   </div>
-  <div class="form-row aws3-sts-keys">
+  <div class="form-row aws3-example-keys">
     <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
     <input type="text" id="node-input-accessKeyId" autocomplete="off" />
   </div>
-  <div class="form-row aws3-sts-keys">
+  <div class="form-row aws3-example-keys">
     <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
     <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
   </div>
-  <div class="form-row aws3-sts-keys">
+  <div class="form-row aws3-example-keys">
     <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
     <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
   </div>
@@ -189,8 +247,10 @@
   </div>
 </script>
 
-<script type="text/markdown" data-help-name="aws3-sts">
-  Runs one STS operation for each message.
+<script type="text/markdown" data-help-name="aws3-example">
+  Runs one Example operation for each message.
+
+  This node is a template. Its client is a stand-in in `lib/example-client.js` that keeps 25 items in memory, so it needs no AWS account and no credentials. A real service package uses an AWS SDK client instead.
 
   ### Inputs
 
@@ -204,14 +264,21 @@
 
   Operations:
 
-  : getCallerIdentity : Returns the account, user ID, and ARN of the caller. Input: none. Refer to [GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html).
+  : echo : Returns `Message`. Input: `Message` (any value), `DelayMs` (optional integer from 0 to 60000: wait this many milliseconds first).
+  : getItem : Returns one item in `Item`. Input: `ItemId`, or the Item field. An unknown item fails with `ItemNotFoundException`.
+  : listItems : Returns all items in `Items`, with `Count`. The node reads one page of 10 items for each call, up to Max pages. Input: `NextToken` (optional, to start at a later page).
+
+  A real service package links each operation to the AWS API reference, for example `https://docs.aws.amazon.com/<service>/latest/APIReference/API_<Operation>.html`.
 
   ### Settings
 
-  : Read from (msg property) : The message property that holds the input. The default is `payload`.
-  : Write to (msg property) : The message property that receives the result. The default is `payload`.
+  : Item (string) : For getItem: the `ItemId` of the item. A message can set `ItemId` when the field is empty.
+  : Max pages (integer) : For listItems: the maximum number of pages, from 1 to 100 (default 10). If there are more pages, the message fails with `PAGE_LIMIT`.
+  : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
+  : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).
   : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
   : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
+  : Override (boolean) : Off (the default): the `ItemId` of a message must be the same as the Item field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the item. On: the value in the message wins.
   : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile` and `Access keys` give this node its own credentials. The region, the endpoint, the retry settings, and the role of the AWS configuration node still apply.
   : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile` and `Access keys`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
 
@@ -219,8 +286,11 @@
 
   : NO_CONFIG : The node has no AWS configuration node.
   : INVALID_CONFIG : The configuration of the node is not valid.
-  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object.
+  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another `ItemId` than the node and Override is off, or the node cannot write the result to the Write to property.
   : TIMEOUT : The operation was not complete before the time limit.
+  : PAGE_LIMIT : listItems found more pages than Max pages.
+  : ItemNotFoundException : getItem: the item does not exist.
+  : ValidationException : The input is not valid, for example a getItem without `ItemId`.
   : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
   : System error code : A network or system error occurred (for example `ECONNREFUSED`).
   : AWS_ERROR : Any other failure without a code.

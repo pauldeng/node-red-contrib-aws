@@ -18,18 +18,19 @@
   "workspaces": [
     "packages/core",
     "packages/dynamodb",
-    "packages/secrets-manager"
+    "packages/secrets-manager",
+    "packages/example"
   ],
   "scripts": {
-    "check": "node scripts/check-workspaces.mjs && node scripts/check-async-style.mjs packages scripts test",
+    "check": "node scripts/check-workspaces.mjs && node packages/core/test-kit/check-async-style.mjs packages scripts test",
     "test": "npm run check && npm run test:unit && npm run test:runtime",
-    "test:unit": "node --test \"test/unit/*.test.js\"",
-    "test:runtime": "node scripts/test-runtime.mjs",
-    "test:coverage": "node scripts/test-runtime.mjs --coverage \"test/unit/*.test.js\" \"test/runtime/*.test.js\"",
+    "test:unit": "node --test \"test/unit/*.test.js\" \"packages/*/test/unit/*.test.js\"",
+    "test:runtime": "node scripts/test-runtime.mjs \"test/runtime/*.test.js\" \"packages/*/test/runtime/*.test.js\"",
+    "test:coverage": "node scripts/test-runtime.mjs --coverage \"test/unit/*.test.js\" \"test/runtime/*.test.js\" \"packages/*/test/unit/*.test.js\" \"packages/*/test/runtime/*.test.js\"",
     "test:release": "node scripts/test-runtime.mjs \"test/release/*.test.js\"",
     "test:pull": "node test/helpers/aws-target.js pull",
     "test:e2e": "playwright test",
-    "test:real": "node scripts/test-runtime.mjs --real",
+    "test:real": "node scripts/test-runtime.mjs --real \"test/runtime/*.test.js\" \"packages/*/test/runtime/*.test.js\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

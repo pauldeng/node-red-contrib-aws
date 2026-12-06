@@ -5,7 +5,7 @@ module.exports = [
   { ignores: ["node_modules/", "test-results/", "coverage/", ".deferred/"] },
   js.configs.recommended,
   {
-    files: ["**/*.js", "scripts/**/*.mjs"],
+    files: ["**/*.js", "**/*.mjs"],
     languageOptions: {
       ecmaVersion: 2025,
       sourceType: "commonjs",
@@ -13,5 +13,5 @@ module.exports = [
     },
     rules: { "prefer-const": "error", "no-var": "error", "no-unused-vars": ["error", { argsIgnorePattern: "^_" }] },
   },
-  { files: ["scripts/**/*.mjs"], languageOptions: { sourceType: "module" } },
+  { files: ["**/*.mjs"], languageOptions: { sourceType: "module" } },
 ];

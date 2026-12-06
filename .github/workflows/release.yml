@@ -59,7 +59,10 @@ jobs:
       # The same gates as CI.
       - run: npm run lint
       - run: npm run format:check
-      - run: npm run check
+      # npm run check with --release: the checker in release mode on each package that is not private (it also packs
+      # each one and checks the tarball), and the private workspaces must be exactly packages/example.
+      - run: node scripts/check-workspaces.mjs --release
+      - run: node packages/core/test-kit/check-async-style.mjs packages scripts test
       - run: npm run test:unit
       - run: npm audit --omit=dev
       - run: npm run test:pull
@@ -72,11 +75,6 @@ jobs:
         timeout-minutes: 6
         env:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
-      - name: Check the tarballs
-        run: |
-          for dir in core dynamodb secrets-manager; do
-            npm pack --dry-run -w "packages/$dir"
-          done
       # Core first: the service packages need it as a peer dependency.
       # A package that is already on the registry is skipped, so a re-run after
       # a partial failure publishes only the missing packages.

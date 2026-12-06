@@ -4,9 +4,10 @@ const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
-const { readFile } = require("node:fs/promises");
+const { cp, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { createHost, editorNodes } = require("./host");
+const { createRequire } = require("node:module");
+const { createHost, editorNodes, ROOT } = require("./host");
 const { startTarget, skipReason } = require("../helpers/aws-target");
 
 const run = promisify(execFile);
@@ -31,12 +32,16 @@ const CONTENT = {
       "test-kit/index.js",
       "test-kit/node-red.js",
       "test-kit/editor.js",
+      "test-kit/check.mjs",
+      "test-kit/check-package.mjs",
+      "test-kit/check-editor-contract.mjs",
+      "test-kit/check-async-style.mjs",
       "nodes/aws3-config.js",
       "nodes/aws3-config.html",
       "templates/service-node.html",
     ],
     allowed:
-      /^(index\.js|lib\/[\w-]+\.js|test-kit\/[\w-]+\.js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
+      /^(index\.js|lib\/[\w-]+\.js|test-kit\/[\w-]+\.m?js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
   },
   dynamodb: {
     required: [
@@ -82,10 +87,50 @@ test("each tarball holds the required files and no others", async () => {
   }
 });
 
+// Deploys a DynamoDB put then get on a new table of the test target and returns the item that the get read.
+async function putAndGet(nr, name) {
+  const table = await t.createTable({
+    TableName: t.name(name),
+    KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+  });
+  await nr.deploy([
+    { id: "tab1", type: "tab", label: "t" },
+    { id: "cfg1", type: "aws3-config", region: t.region, endpoint: t.endpoint ?? "" },
+    {
+      id: "inj1",
+      type: "inject",
+      z: "tab1",
+      payload: '{"Item":{"id":"a","n":7}}',
+      payloadType: "json",
+      wires: [["put1"]],
+    },
+    { id: "put1", type: "aws3-dynamodb", z: "tab1", aws: "cfg1", operation: "put", table, wires: [["chg1"]] },
+    {
+      id: "chg1",
+      type: "change",
+      z: "tab1",
+      rules: [{ t: "set", p: "payload", pt: "msg", to: '{"Key":{"id":"a"},"ConsistentRead":true}', tot: "json" }],
+      wires: [["get1"]],
+    },
+    { id: "get1", type: "aws3-dynamodb", z: "tab1", aws: "cfg1", operation: "get", table, wires: [["dbg1"]] },
+    { id: "dbg1", type: "debug", z: "tab1", active: true, complete: "payload", wires: [] },
+  ]);
+  const seen = nr.waitForDebug((d) => d.id === "dbg1");
+  await nr.inject("inj1");
+  return (await seen).msg.Item;
+}
+
+// The physical install paths of @aws-sdk/core: `npm ls` shows a deduped copy many times, but a second copy has its own path.
+async function sdkCorePaths(ud) {
+  const out = await host.npm(ud, ["ls", "@aws-sdk/core", "--all", "--parseable"]);
+  return [...new Set(out.split("\n").filter((l) => /[/\\]node_modules[/\\]@aws-sdk[/\\]core$/.test(l)))];
+}
+
 describe("core and service tarballs together", () => {
-  let nr;
+  let nr, ud;
   before(async () => {
-    const ud = await host.userDir();
+    ud = await host.userDir();
     await host.install(ud, Object.values(host.tgz));
     nr = await host.start(ud, { env: t.childEnv });
   });
@@ -100,36 +145,11 @@ describe("core and service tarballs together", () => {
   });
 
   test("deploy: DynamoDB put then get", { skip: skipReason() }, async () => {
-    const table = await t.createTable({
-      TableName: t.name("release"),
-      KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
-      AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
-    });
-    await nr.deploy([
-      { id: "tab1", type: "tab", label: "t" },
-      { id: "cfg1", type: "aws3-config", region: t.region, endpoint: t.endpoint ?? "" },
-      {
-        id: "inj1",
-        type: "inject",
-        z: "tab1",
-        payload: '{"Item":{"id":"a","n":7}}',
-        payloadType: "json",
-        wires: [["put1"]],
-      },
-      { id: "put1", type: "aws3-dynamodb", z: "tab1", aws: "cfg1", operation: "put", table, wires: [["chg1"]] },
-      {
-        id: "chg1",
-        type: "change",
-        z: "tab1",
-        rules: [{ t: "set", p: "payload", pt: "msg", to: '{"Key":{"id":"a"},"ConsistentRead":true}', tot: "json" }],
-        wires: [["get1"]],
-      },
-      { id: "get1", type: "aws3-dynamodb", z: "tab1", aws: "cfg1", operation: "get", table, wires: [["dbg1"]] },
-      { id: "dbg1", type: "debug", z: "tab1", active: true, complete: "payload", wires: [] },
-    ]);
-    const seen = nr.waitForDebug((d) => d.id === "dbg1");
-    await nr.inject("inj1");
-    assert.deepEqual((await seen).msg.Item, { id: "a", n: 7 });
+    assert.deepEqual(await putAndGet(nr, "release"), { id: "a", n: 7 });
+  });
+
+  test("the install holds one @aws-sdk/core: the services pin the SDK version of core", async () => {
+    assert.equal((await sdkCorePaths(ud)).length, 1);
   });
 });
 
@@ -180,4 +200,44 @@ test("plain npm install of the service installs the core peer; aws3-config is vi
   } finally {
     await nr.stop();
   }
+});
+
+// A third-party package may pin another SDK version than core. It then gets its own copy of @aws-sdk/core, and its
+// client still works with the credentials of the core config node. 3.972.0 is the last release whose clients pin
+// @aws-sdk/core exactly (to 3.972.0); later ones ask for a caret range that the @aws-sdk/core of core satisfies, so npm
+// keeps one copy. Core pins @aws-sdk/credential-providers 3.1185.0, which needs @aws-sdk/core ^3.981.3.
+describe("a service package with an older AWS SDK than core", () => {
+  const OLDER = "3.972.0";
+  let nr, ud, pkg;
+  before(async () => {
+    const copy = path.join(host.dir, "dynamodb-older");
+    await cp(path.join(ROOT, "packages/dynamodb"), copy, { recursive: true });
+    const pkgFile = path.join(copy, "package.json");
+    pkg = JSON.parse(await readFile(pkgFile, "utf8"));
+    for (const name of ["@aws-sdk/client-dynamodb", "@aws-sdk/lib-dynamodb"]) pkg.dependencies[name] = OLDER;
+    await writeFile(pkgFile, JSON.stringify(pkg));
+    ud = await host.userDir();
+    await host.install(ud, [host.tgz.core, await host.pack(copy)]);
+    nr = await host.start(ud, { env: t.childEnv });
+  });
+  after(() => nr?.stop());
+
+  test("loads, with its own SDK version and a second @aws-sdk/core", async () => {
+    // npm keeps the service copy nested: resolve it from the service package.
+    const fromService = createRequire(path.join(ud, "node_modules", pkg.name, "package.json"));
+    const installed = JSON.parse(await readFile(fromService.resolve("@aws-sdk/client-dynamodb/package.json"), "utf8"));
+    assert.equal(installed.version, OLDER, "the service uses its own SDK version");
+    // npm nests the older copy under each SDK package that needs it, so count the versions of the physical copies.
+    const versions = new Set();
+    for (const dir of await sdkCorePaths(ud))
+      versions.add(JSON.parse(await readFile(path.join(dir, "package.json"), "utf8")).version);
+    assert.equal(versions.size, 2, `two versions of @aws-sdk/core: ${[...versions]}`);
+    assert.ok(versions.has(OLDER), `the older @aws-sdk/core ${OLDER} is installed`);
+    const ed = await editorNodes(nr);
+    assert.ok(ed.types.includes("aws3-dynamodb") && ed.hasEditor("aws3-dynamodb"), "aws3-dynamodb loads");
+  });
+
+  test("put then get works", { skip: skipReason() }, async () => {
+    assert.deepEqual(await putAndGet(nr, "older"), { id: "a", n: 7 });
+  });
 });

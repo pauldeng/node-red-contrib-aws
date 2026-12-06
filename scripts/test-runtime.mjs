@@ -18,7 +18,8 @@ const coverage = process.argv.includes("--coverage")
       "--experimental-test-coverage",
       "--test-coverage-include=packages/**/*.js",
       "--test-coverage-exclude=packages/core/test-kit/**", // test infrastructure: every test drives it
-      "--test-coverage-lines=97", // measured 99.40, 96.77 and 98.77 on 2026-12-05
+      "--test-coverage-exclude=packages/*/test/**", // the tests of a package (packages/example)
+      "--test-coverage-lines=97", // measured 99.56, 97.34 and 98.31 on 2026-12-06 (with packages/example)
       "--test-coverage-branches=94",
       "--test-coverage-functions=96",
     ]

@@ -2,12 +2,15 @@
 // Local package sanity checks.
 // Source heuristics are advisory; this is not the official Flow Library scorecard
 // or a substitute for actual loading, credential-export, and clean-install tests.
-// Usage: node check-package.mjs [package-dir]   (exit 1 on any FAIL; WARN never fails)
+// Usage: node check-package.mjs [--release] [package-dir]   (exit 1 on any FAIL; WARN never fails)
+// --release: the gate before a publish. "private": true is then a FAIL, not a WARN.
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, resolve, basename } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const dir = resolve(process.argv[2] ?? ".");
+const args = process.argv.slice(2);
+const release = args.includes("--release");
+const dir = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
 const out = { fail: [], warn: [], pass: [] };
 const fail = (id, m) => out.fail.push(`${id} ${m}`);
 const warn = (id, m) => out.warn.push(`${id} ${m}`);
@@ -21,7 +24,8 @@ if (!existsSync(pkgPath)) {
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
 
 // ---- package.json (scorecard P-rules) --------------------------------------
-pkg.private && fail("PKG", "private package cannot be published");
+// A template (packages/example) is private while it is a template; npm publish refuses it anyway.
+if (pkg.private) (release ? fail : warn)("PKG", '"private": true: remove it before you publish');
 pkg.license ? pass("P01", `license ${pkg.license}`) : fail("P01", "package.json needs a license (SPDX id)");
 pkg.repository || pkg.bugs
   ? pass("P03", "repository/bugs present")
@@ -37,7 +41,10 @@ const nrVersion = pkg["node-red"]?.version;
 nrVersion ? pass("P06", `node-red.version ${nrVersion}`) : warn("P06", 'declare node-red.version (e.g. ">=5.0.0")');
 
 const nodeEngine = pkg.engines?.node;
-nodeEngine ? pass("P07", `engines.node ${nodeEngine}`) : warn("P07", "declare the supported Node.js range");
+// Node.js 24 is the floor of core: the range must allow 24 and nothing below it.
+/^>=\s*24(\.0){0,2}$/.test(nodeEngine ?? "")
+  ? pass("P07", `engines.node ${nodeEngine}`)
+  : fail("P07", `engines.node must be ">=24" (found ${JSON.stringify(nodeEngine ?? null)})`);
 const depCount = Object.keys(pkg.dependencies ?? {}).length;
 depCount > 6
   ? warn("D01", `${depCount} runtime dependencies (scorecard warns above 6)`)
@@ -90,6 +97,16 @@ for (const [key, rel] of Object.entries(nodes)) {
     );
   /fa-(layer-group|circle-notch|stream|network-wired)\b/.test(htmlSrc) &&
     warn("ICON", `${basename(html)}: uses a Font Awesome 5+ icon name; Node-RED ships FA 4.7 only`);
+}
+
+// ---- the core peer: a service package (it registers a type other than aws3-config) -----------------------
+// In dependencies, npm can install a private copy of core for the service (version skew with aws3-config).
+const CORE = "@pauldeng/node-red-contrib-aws";
+if ([...registered].some((t) => t !== "aws3-config")) {
+  pkg.dependencies?.[CORE] && fail("PEER", `${CORE} is in dependencies: move it to peerDependencies`);
+  pkg.peerDependencies?.[CORE]
+    ? pass("PEER", `${CORE} ${pkg.peerDependencies[CORE]} in peerDependencies`)
+    : fail("PEER", `${CORE} must be in peerDependencies`);
 }
 
 // ---- examples (scorecard N02) -----------------------------------------------

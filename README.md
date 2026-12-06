@@ -4,7 +4,7 @@ Node-RED nodes for Amazon Web Services on the AWS SDK for JavaScript v3, with an
 
 - **One package for each service.** Each AWS service has its own package and its own palette node. You install only the services that you use.
 - **One shared core.** All service nodes share one configuration node, `aws3-config`, and its credentials, retries, and clients.
-- **Add a service.** A new service package is one runtime file and one editor file on the public API `registerService` of the core package. You can write it in your own repository. The [service package guide](docs/SERVICE_PACKAGE.md) tells how to write, test, and publish it.
+- **Add a service.** A new service package is one runtime file and one editor file on the public API `registerService` of the core package. You can write it in your own repository. Copy the template [packages/example](packages/example/README.md) to start. Its [service package guide](packages/example/GUIDE.md) tells how to write, test, and publish it.
 
 The nodes need Node-RED 5 or newer and Node.js 24 or newer.
 
@@ -94,7 +94,7 @@ For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 - [Architecture](docs/ARCHITECTURE.md): the design, the core API, and the message lifecycle.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): one section for each error code, and the setup problems.
 - [Testing](docs/TESTING.md): the test tiers, LocalStack, real AWS, and the IAM policy for tests.
-- [Service package guide](docs/SERVICE_PACKAGE.md): how to write a service package in your own repository.
+- [Example service package](packages/example/README.md): the template for a new service package, with its [guide](packages/example/GUIDE.md), [checklist](packages/example/CHECKLIST.md), and [agent guide](packages/example/AGENTS.md).
 - [Release](docs/RELEASE.md): how to publish the packages.
 - [Security](SECURITY.md): how to report a vulnerability, and the rules for sensitive data.
 - [Contributing](CONTRIBUTING.md): setup, commands, rules, and pull requests.

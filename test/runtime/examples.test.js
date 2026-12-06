@@ -37,6 +37,10 @@ const expected = {
     tableName: "example",
     check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
   },
+  // The template: its first inject is Echo (its own runtime test covers the other injects).
+  "example/examples/01-echo-and-get.json": {
+    check: (payload) => assert.deepEqual(payload, { Message: "hello" }),
+  },
   "secrets-manager/examples/01-create-and-get-secret.json": {
     secretName: "example/credentials",
     output: "payload.user", // the Debug node shows only the user name, never the password

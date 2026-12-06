@@ -1,0 +1,50 @@
+# CI for a service package made from this template. GitHub runs it only at the root of a repository: inside the
+# monorepo (packages/example/.github) it is ignored. Commit package-lock.json, because npm ci needs it.
+# No schedule trigger: a run starts on a push or a pull request only.
+name: CI
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+concurrency:
+  group: "ci-${{ github.event_name }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    name: check, unit, runtime (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { node: ["24", "26"] } } # 24 = the engines floor
+    steps:
+      # Actions are pinned to a commit SHA: a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "${{ matrix.node }}", cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test:unit
+      - run: npm run test:runtime
+        if: matrix.node == '24'
+      # The unit and runtime tests once more, with the coverage limits of package.json.
+      - run: npm run test:coverage
+        if: matrix.node == '26'
+      - run: npm run audit
+        if: matrix.node == '26'
+  editor:
+    name: editor tests (Node 26)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "26", cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: editor-test-results
+          path: test-results/
+          if-no-files-found: ignore

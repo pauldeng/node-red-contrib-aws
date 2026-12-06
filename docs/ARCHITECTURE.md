@@ -56,10 +56,11 @@ packages/core/            @pauldeng/node-red-contrib-aws
   lib/test-connection.js  The admin route of the button Test connection.
   nodes/aws3-config.*     The configuration node (runtime and editor).
   templates/              The editor template for service package authors.
-  test-kit/               The test kit for service package authors (subpath export ./test-kit).
+  test-kit/               The test kit for service package authors (subpath export ./test-kit) and the checker node-red-aws-check.
 packages/dynamodb/        @pauldeng/node-red-contrib-aws-dynamodb (nodes/, examples/)
 packages/secrets-manager/ @pauldeng/node-red-contrib-aws-secrets-manager (nodes/, examples/)
-scripts/                  Package, editor, and async-style checks. The runtime test runner.
+packages/example/         The private template for a new service package, with its guide. It is not published.
+scripts/                  The workspace check and the runtime test runner.
 test/                     helpers, unit, runtime, e2e, release.
 docs/                     This documentation.
 ```
@@ -68,7 +69,7 @@ Each package has a `files` list in `package.json`. The npm tarball has only the 
 
 ## Core public API
 
-The public API is a contract. Third-party packages in other repositories depend on it. The type names (`aws3-*`), the saved fields, the message shapes, and the error codes are also public. Everything else in the core package is private. The [service package guide](SERVICE_PACKAGE.md) describes the API for authors.
+The public API is a contract. Third-party packages in other repositories depend on it. The type names (`aws3-*`), the saved fields, the message shapes, and the error codes are also public. Everything else in the core package is private. The [service package guide](../packages/example/GUIDE.md) describes the API for authors. The template [packages/example](../packages/example/README.md) is a working service package.
 
 The core package exports five items and a test kit. The module is CommonJS.
 
@@ -290,7 +291,7 @@ One helper, `test/helpers/aws-target.js`, decides where the runtime tests send A
 
 ## Known limits
 
-- A service package from another repository can install another SDK version. The install then holds more than one copy of `@aws-sdk/core`. This costs install size only. A release test proves that a service with another `@aws-sdk/client-sts` version works.
+- A service package from another repository can install another SDK version. The install then holds more than one copy of `@aws-sdk/core`. This costs install size only. The release test "a service package with an older AWS SDK than core loads and works" proves that a service with another SDK version works.
 - The core package checks `apiVersion` only. It does not check the full version of the core package against a service package. The peer range does that.
 - After a Palette Manager install or removal, the user must restart Node-RED.
 - A flow that uses `aws3-config` credentials in the mode `keys` must get the keys again after an import.

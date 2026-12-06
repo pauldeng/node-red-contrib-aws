@@ -29,7 +29,7 @@ The node stores the region, an optional endpoint, the credentials, and the retry
 
 ## API for service package authors
 
-The package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. The subpath `@pauldeng/node-red-contrib-aws/test-kit` has test helpers for service packages: `startNodeRed`, `isolatedEnv`, `loadEditorDef`, and `checkService`. The template `templates/service-node.html` is the start of the editor part. Read the [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/SERVICE_PACKAGE.md).
+The package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. The subpath `@pauldeng/node-red-contrib-aws/test-kit` has test helpers for service packages: `startNodeRed`, `isolatedEnv`, `loadEditorDef`, and `checkService`. The template `templates/service-node.html` is the start of the editor part. The command `node-red-aws-check` checks a service package. Start from the template [packages/example](https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/example) and read its [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/packages/example/GUIDE.md).
 
 ## Documentation
 

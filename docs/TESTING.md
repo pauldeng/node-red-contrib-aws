@@ -4,18 +4,18 @@ This document describes the test tiers, the test targets, and the setup. For the
 
 ## Tiers
 
-| Tier    | Location              | Checks                                                                                | Needs                                                                                                                         | Command                |
-| ------- | --------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| check   | `scripts/check-*.mjs` | Package metadata, editor contract, async style                                        | Nothing                                                                                                                       | `npm run check`        |
-| unit    | `test/unit`           | Pure logic                                                                            | Nothing                                                                                                                       | `npm run test:unit`    |
-| runtime | `test/runtime`        | Node behavior in a real Node-RED against AWS services                                 | LocalStack (Docker) or real AWS                                                                                               | `npm run test:runtime` |
-| e2e     | `test/e2e`            | Editor dialogs, validators (compared with the runtime), and flows built in the editor | Playwright Chromium. LocalStack or real AWS for `flows.spec.js` and one group of `aws3-config.spec.js` (they skip without it) | `npm run test:e2e`     |
-| release | `test/release`        | The `npm pack` tarballs in a clean Node-RED install                                   | Network. LocalStack or real AWS for the AWS tests                                                                             | `npm run test:release` |
+| Tier    | Location                            | Checks                                                                                | Needs                                                                                                                         | Command                |
+| ------- | ----------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| check   | `packages/core/test-kit/check*.mjs` | Package metadata, editor contract, async style                                        | Nothing                                                                                                                       | `npm run check`        |
+| unit    | `test/unit`                         | Pure logic                                                                            | Nothing                                                                                                                       | `npm run test:unit`    |
+| runtime | `test/runtime`                      | Node behavior in a real Node-RED against AWS services                                 | LocalStack (Docker) or real AWS                                                                                               | `npm run test:runtime` |
+| e2e     | `test/e2e`                          | Editor dialogs, validators (compared with the runtime), and flows built in the editor | Playwright Chromium. LocalStack or real AWS for `flows.spec.js` and one group of `aws3-config.spec.js` (they skip without it) | `npm run test:e2e`     |
+| release | `test/release`                      | The `npm pack` tarballs in a clean Node-RED install                                   | Network. LocalStack or real AWS for the AWS tests                                                                             | `npm run test:release` |
 
 - `npm test` runs `check`, `unit`, and `runtime` one time.
 - `npm run lint` and `npm run format:check` check the source and the Markdown.
 - A focused run of one runtime file is `node --test --test-concurrency=1 test/runtime/<file>.test.js`.
-- The e2e tests start their own Node-RED for each spec file. Most of them call no AWS. The tests of `flows.spec.js` and the group "against LocalStack or AWS" of `aws3-config.spec.js` use the same target and the same skip rule as the runtime tier (`test/helpers/aws-target.js`). They start a LocalStack container if you set `LOCALSTACK_AUTH_TOKEN` and not `AWS_ENDPOINT_URL`. Without a target they skip. In CI, a missing target also skips them (a pull request from a fork has no secret). The runtime job is skipped there. To use one container for both tiers, start LocalStack and set `AWS_ENDPOINT_URL`. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also runs the own test of the STS fixture (`test/release/fixtures/sts/test`) in a temporary project. The project has the core tarball and uses its test kit.
+- The e2e tests start their own Node-RED for each spec file. Most of them call no AWS. The tests of `flows.spec.js` and the group "against LocalStack or AWS" of `aws3-config.spec.js` use the same target and the same skip rule as the runtime tier (`test/helpers/aws-target.js`). They start a LocalStack container if you set `LOCALSTACK_AUTH_TOKEN` and not `AWS_ENDPOINT_URL`. Without a target they skip. In CI, a missing target also skips them (a pull request from a fork has no secret). The runtime job is skipped there. To use one container for both tiers, start LocalStack and set `AWS_ENDPOINT_URL`. The release tier needs the network, because it installs Node-RED and the AWS SDK with `npm install` in a temporary directory. It also installs the template `packages/example` next to the core tarball, as a package of another repository.
 - Tests wait for events. They do not wait for a fixed time.
 
 ## Local setup (LocalStack)
@@ -50,7 +50,7 @@ Run the real AWS tests from a developer PC only. Do not run them in CI. They cre
 
 3. Enter the access key and the secret key in `mise.aws-real.local.toml`. Set `AWS_REGION` to a region that the policy permits. Git does not track this file.
 4. Run the tests: `MISE_ENV=aws-real mise exec -- npm run test:runtime`.
-5. To run only the real AWS mode, use `MISE_ENV=aws-real mise exec -- npm run test:real`. This script is `node scripts/test-runtime.mjs --real`. It fails unless `AWS_TEST_REAL=1` is set. The `aws-real` mise environment sets it.
+5. To run only the real AWS mode, use `MISE_ENV=aws-real mise exec -- npm run test:real`. It runs the same tests as `npm run test:runtime`, with `--real`. It fails unless `AWS_TEST_REAL=1` is set. The `aws-real` mise environment sets it.
 6. List old test resources: `MISE_ENV=aws-real mise exec -- node test/helpers/aws-target.js sweep`. Make sure that no other test run uses them. Then add `--delete` to delete them.
 
 The mode `real` is active only if `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` are all set. The credentials can be `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` (and an optional `AWS_SESSION_TOKEN`), or `AWS_PROFILE`. If one is missing, the run fails at once. It never switches to LocalStack. Do not set `AWS_ENDPOINT_URL`. Credentials that are only in `~/.aws` do not select the mode.
@@ -139,7 +139,7 @@ Notes:
 - The tests use the item and batch actions through the `aws3-dynamodb` operations `get`, `put`, `update`, `delete`, `query`, `scan`, `batchGet`, and `batchWrite`. DynamoDB has no separate IAM action for `TransactGetItems` and `TransactWriteItems`. These operations need the item actions that they contain. The tests use `Get`, `Put`, and `ConditionCheck`.
 - The tests do not use indexes. The rule for `index/*` lets you add an index to a test table.
 - `ListTables` and `ListSecrets` do not support a resource ARN. The sweep and the `listSecrets` test use them. The condition limits them to one region.
-- The release test calls `sts:GetCallerIdentity`. AWS permits this action without an IAM policy entry.
+- The release tests put and get DynamoDB items ("the install holds one @aws-sdk/core: the services pin the SDK version of core" and "a service package with an older AWS SDK than core loads and works"). The IAM policy needs the DynamoDB actions of the runtime tests. The example package uses a stand-in client and calls no AWS.
 - The tests do not use tags, `UpdateTable`, or a customer-managed KMS key. If you add such a test, add the action to the policy.
 - This policy comes from the code. This repository has not run the tests with an IAM user that has only this policy. If a test fails with `AccessDeniedException`, add the action that the message names.
 

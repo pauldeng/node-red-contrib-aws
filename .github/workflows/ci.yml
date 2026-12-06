@@ -21,6 +21,9 @@ jobs:
       - run: npm run lint && npm run format:check
         if: matrix.node == '26' # independent of the Node version
       - run: npm run check && npm run test:unit
+      # The template with its own coverage limits, as a copy runs it. Its stand-in client needs no AWS and no secret.
+      - run: npm run test:coverage -w packages/example
+        if: matrix.node == '24'
       - run: npm audit --omit=dev
         if: matrix.node == '26'
   # Editor behavior in a real browser. Each spec starts its own Node-RED. The tests that call AWS use one LocalStack
@@ -48,7 +51,9 @@ jobs:
         if: failure()
         with:
           name: editor-test-results
-          path: test-results/
+          path: |
+            test-results/
+            packages/example/test-results/
           if-no-files-found: ignore
   # Needs the LocalStack secret. A fork pull request and a Dependabot pull request have no secrets, so the job does not run for them (shown as skipped).
   # In every other case the job always runs the runtime tier: a missing secret fails the job, it never skips the tests.

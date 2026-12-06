@@ -24,11 +24,11 @@ The tiers are in [Testing](docs/TESTING.md).
 These are public contracts. Service packages in other repositories depend on them.
 
 - The type names (`aws3-*`), the persisted fields, the message shapes, and the error codes.
-- The core API: `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, `parseNumber`, and the subpath `@pauldeng/node-red-contrib-aws/test-kit`.
+- The core API: `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, `parseNumber`, the subpath `@pauldeng/node-red-contrib-aws/test-kit`, and the command `node-red-aws-check`.
 - Each input settles one time with `done()` or `done(err)`. `done(err)` always gets an `AwsNodeError`, so a Catch node has `msg.error.code`.
 - The config node owns the SDK clients until close. Service nodes own their messages in flight.
 - Secrets use Node-RED credentials. Validate at runtime, because an imported flow skips the editor checks.
-- Use `async` and `await`. Do not use promise chains or `new Promise`. `npm run check` enforces this.
+- Use `async` and `await`. Do not use promise chains, `new Promise`, `Promise.resolve`, or `Promise.withResolvers`. To wait, use an event. `npm run check` enforces this, with no exception.
 - Use documented Node-RED APIs only.
 - Use exact versions for dependencies. Use one `@aws-sdk/*` version in all workspaces.
 
@@ -40,8 +40,8 @@ Write docs in ASD-STE100 Simplified Technical English. Use short sentences and t
 
 ## Add a service package
 
-- In this repository: add a directory in `packages/` and build it only on the public core API. Follow [Service package guide](docs/SERVICE_PACKAGE.md). Add tests, examples, and help text. Add the package to `workspaces` in the root `package.json`, to the package lists in `.github/workflows/release.yml`, and to [Release](docs/RELEASE.md).
-- In your own repository: follow the same guide. You do not need our approval. You can ask us to link your package in the README.
+- In this repository: add a directory in `packages/` and build it only on the public core API. Start from the template [packages/example](packages/example/README.md) and follow its [service package guide](packages/example/GUIDE.md). Add tests, examples, and help text. Add the package to `workspaces` in the root `package.json`, to the package lists in `.github/workflows/release.yml`, and to [Release](docs/RELEASE.md).
+- In your own repository: copy `packages/example` and follow the same guide. You do not need our approval. You can ask us to link your package in the README.
 
 ## Pull requests
 
