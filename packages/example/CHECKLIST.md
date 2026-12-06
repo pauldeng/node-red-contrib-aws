@@ -78,7 +78,7 @@ A runtime test for each item. Do not report one as "remaining": write it, or rep
 
 ## Examples
 
-- [ ] Each node has an example flow with a Catch node, no credentials, and no real resource name. Verify with: a runtime test that deploys each file of `examples/`
+- [ ] Each node has an example flow with no Catch node, no credentials, and no real resource name. An error shows in the Debug sidebar from the node that failed. Verify with: a runtime test that deploys each file of `examples/`
 
 ## Tests and coverage
 

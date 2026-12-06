@@ -207,7 +207,7 @@ test("a call that is slower than the timeout fails with TIMEOUT", async () => {
   await failsWith("slow", "TIMEOUT");
 });
 
-test("the example flow: echo, get, and a missing item that reaches Catch", async () => {
+test("the example flow: echo, get, and a missing item that the node shows in the Debug sidebar", async () => {
   const shown = async (inject, debug) => {
     const seen = nr.waitForDebug((d) => d.id === debug);
     await nr.inject(inject);
@@ -215,7 +215,12 @@ test("the example flow: echo, get, and a missing item that reaches Catch", async
   };
   assert.deepEqual(await shown("ex-inject-echo", "ex-debug"), { Message: "hello" });
   assert.equal((await shown("ex-inject-get", "ex-debug")).Item.ItemId, "item-01");
-  assert.equal((await shown("ex-inject-missing", "ex-debug-error")).code, "ItemNotFoundException");
+  // No Catch node in the example: Node-RED shows the error in the Debug sidebar, from the node that failed.
+  const seen = nr.waitForDebug((d) => d.id === "ex-get-any");
+  await nr.inject("ex-inject-missing");
+  const error = await seen;
+  assert.equal(error.level, 20, "an error, from the node");
+  assert.equal(error.msg.data.code, "ItemNotFoundException");
 });
 
 // Last: the deploy removes the node in flight.

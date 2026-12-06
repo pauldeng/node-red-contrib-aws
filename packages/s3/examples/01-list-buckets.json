@@ -1,19 +1,12 @@
 [
   { "id": "s3-tab", "type": "tab", "label": "S3 list buckets" },
-  {
-    "id": "s3-cfg",
-    "type": "aws3-config",
-    "name": "AWS",
-    "region": "us-east-1",
-    "endpoint": "",
-    "credMode": "chain"
-  },
+  { "id": "s3-cfg", "type": "aws3-config", "name": "AWS", "region": "us-east-1", "endpoint": "", "credMode": "chain" },
   {
     "id": "s3-note",
     "type": "comment",
     "z": "s3-tab",
     "name": "Read first",
-    "info": "Click the inject. The Result node shows the buckets of the account in msg.payload.Buckets.\n\nThe AWS node reads the credentials from the environment (the default chain). Set AWS_REGION or the region of the configuration node first.\n\nIf the call fails, the Catch node sends the error to the Error node, which shows msg.error.code.",
+    "info": "Click the inject. The Result node shows the buckets of the account in msg.payload.Buckets.\n\nThe AWS node reads the credentials from the environment (the default chain). Set AWS_REGION or the region of the configuration node first.\n\nIf an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -59,31 +52,6 @@
     "targetType": "msg",
     "x": 590,
     "y": 100,
-    "wires": []
-  },
-  {
-    "id": "s3-catch",
-    "type": "catch",
-    "z": "s3-tab",
-    "name": "",
-    "scope": null,
-    "uncaught": false,
-    "x": 370,
-    "y": 180,
-    "wires": [["s3-error"]]
-  },
-  {
-    "id": "s3-error",
-    "type": "debug",
-    "z": "s3-tab",
-    "name": "Error",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "complete": "error",
-    "targetType": "msg",
-    "x": 590,
-    "y": 180,
     "wires": []
   }
 ]

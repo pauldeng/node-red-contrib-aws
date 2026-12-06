@@ -1,23 +1,12 @@
 [
-  {
-    "id": "tab1",
-    "type": "tab",
-    "label": "DynamoDB put and get"
-  },
-  {
-    "id": "cfg1",
-    "type": "aws3-config",
-    "name": "AWS",
-    "region": "us-east-1",
-    "endpoint": "",
-    "credMode": "chain"
-  },
+  { "id": "tab1", "type": "tab", "label": "DynamoDB put and get" },
+  { "id": "cfg1", "type": "aws3-config", "name": "AWS", "region": "us-east-1", "endpoint": "", "credMode": "chain" },
   {
     "id": "note1",
     "type": "comment",
     "z": "tab1",
     "name": "Read first",
-    "info": "This flow puts one item in a DynamoDB table. Then it reads the item.\n\nMake the table before you click the Inject button. Make a table with the name `example` and the string partition key `id`.\n\nThe AWS configuration node uses the default provider chain. The chain reads environment variables, a profile, or a role. Set the Region field to the region of your table.\n\nTo use a local endpoint (for example DynamoDB Local or LocalStack), enter its URL in the Endpoint field. For example, enter `http://localhost:8000`. The local endpoint still needs credentials. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to any non-empty value.\n\nThe Item Debug node shows `msg.payload.Item` with `id` `\"42\"` and `name` `\"example\"`. If an operation fails, the Error Debug node shows `msg.error`, which contains `msg.error.code`.",
+    "info": "This flow puts one item in a DynamoDB table. Then it reads the item.\n\nMake the table before you click the Inject button. Make a table with the name `example` and the string partition key `id`, with no sort key. With a sort key, the put still works, but the get fails with `ValidationException`, because the Key must hold each key attribute of the table.\n\nThe AWS configuration node uses the default provider chain. The chain reads environment variables, a profile, or a role. Set the Region field to the region of your table.\n\nTo use a local endpoint (for example DynamoDB Local or LocalStack), enter its URL in the Endpoint field. For example, enter `http://localhost:8000`. The local endpoint still needs credentials. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to any non-empty value.\n\nThe Item Debug node shows `msg.payload.Item` with `id` `\"42\"` and `name` `\"example\"`. If an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
     "x": 150,
     "y": 40,
     "wires": []
@@ -27,11 +16,7 @@
     "type": "inject",
     "z": "tab1",
     "name": "Item",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
+    "props": [{ "p": "payload" }],
     "repeat": "",
     "crontab": "",
     "once": false,
@@ -97,29 +82,6 @@
     "targetType": "msg",
     "x": 1070,
     "y": 100,
-    "wires": []
-  },
-  {
-    "id": "ctch1",
-    "type": "catch",
-    "z": "tab1",
-    "name": "",
-    "scope": null,
-    "uncaught": false,
-    "x": 130,
-    "y": 180,
-    "wires": [["dbg2"]]
-  },
-  {
-    "id": "dbg2",
-    "type": "debug",
-    "z": "tab1",
-    "name": "Error",
-    "active": true,
-    "complete": "error",
-    "targetType": "msg",
-    "x": 370,
-    "y": 180,
     "wires": []
   }
 ]

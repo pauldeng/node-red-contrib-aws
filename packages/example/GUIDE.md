@@ -241,7 +241,7 @@ The working reference is `examples/01-echo-and-get.json`. Put one example flow f
 - An `aws3-config` node with the saved properties `region` (necessary), `endpoint` (optional, empty for public AWS), and `credMode` (`chain`, `profile`, or `keys`; with `profile`, also `profile`). Read [the contract of the configuration node](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/ARCHITECTURE.md#the-configuration-node-and-client-ownership) for the other fields. Do not put credentials in the file. The default `chain` mode reads them from the environment.
 - An Inject node. The payload of an Inject node is a number by default, and a number fails with `INVALID_INPUT`. Set the payload to a JSON object, for example `{}`.
 - Your node. The saved properties are `aws` (the id of the `aws3-config` node), `operation`, `timeout`, and your own properties.
-- A Debug node. Also add a Catch node with a Debug node, so that the user sees `msg.error.code`.
+- A Debug node for the result. Do not add a Catch node. Without one, a node that fails shows its code in its status, and Node-RED shows the error in the Debug sidebar from that node. A Catch node takes the error away from the sidebar, so the user sees the Catch node and not the node that failed. Tell the user in the comment node to add a Catch node to handle errors in the flow.
 
 Give each node `z` with the id of the tab. Do not give the configuration node a `z`. Do not use a real resource name or an account ID.
 

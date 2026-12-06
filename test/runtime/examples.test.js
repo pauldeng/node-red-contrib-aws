@@ -84,12 +84,14 @@ for (const file of examples) {
     }
 
     await nr.deploy(flows);
-    const debugs = flows.filter((n) => n.type === "debug").map((n) => n.id);
-    const seen = nr.waitForDebug((d) => debugs.includes(d.id)); // the output Debug or the Catch Debug, whichever fires first
+    // The examples have no Catch node: a failed node sends its error to the Debug sidebar with its own id.
+    const watched = flows.filter((n) => n.type === "debug" || n.type.startsWith("aws3-")).map((n) => n.id);
+    const seen = nr.waitForDebug((d) => watched.includes(d.id)); // the output Debug or a node error, whichever comes first
     await nr.inject(flows.find((n) => n.type === "inject").id);
     const out = await seen;
     const output = flows.find((n) => n.id === out.id);
-    assert.equal(output.complete, want.output ?? "payload", `Catch fired: ${JSON.stringify(out.msg)}`);
+    assert.equal(output.type, "debug", `${out.id} failed: ${JSON.stringify(out.msg)}`);
+    assert.equal(output.complete, want.output ?? "payload");
     want.check(out.msg); // with complete: "<property>", the Debug message is that property
   });
 }

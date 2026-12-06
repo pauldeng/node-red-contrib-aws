@@ -1,19 +1,12 @@
 [
   { "id": "ex-tab", "type": "tab", "label": "Example echo and get" },
-  {
-    "id": "ex-cfg",
-    "type": "aws3-config",
-    "name": "AWS",
-    "region": "us-east-1",
-    "endpoint": "",
-    "credMode": "chain"
-  },
+  { "id": "ex-cfg", "type": "aws3-config", "name": "AWS", "region": "us-east-1", "endpoint": "", "credMode": "chain" },
   {
     "id": "ex-note",
     "type": "comment",
     "z": "ex-tab",
     "name": "Read first",
-    "info": "The Example node is a template with a stand-in client. It needs no AWS account and no credentials.\n\nClick Echo: the Result Debug node shows `msg.payload.Message`.\n\nClick Get item: the Result Debug node shows `msg.payload.Item` of `item-01`.\n\nClick Missing item: the operation fails with `ItemNotFoundException`. The Catch node sends `msg.error` to the Error Debug node, which shows `msg.error.code`.",
+    "info": "The Example node is a template with a stand-in client. It needs no AWS account and no credentials.\n\nClick Echo: the Result Debug node shows `msg.payload.Message`.\n\nClick Get item: the Result Debug node shows `msg.payload.Item` of `item-01`.\n\nClick Missing item: the operation fails with `ItemNotFoundException`. If an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
     "x": 150,
     "y": 40,
     "wires": []
@@ -119,31 +112,6 @@
     "targetType": "msg",
     "x": 570,
     "y": 160,
-    "wires": []
-  },
-  {
-    "id": "ex-catch",
-    "type": "catch",
-    "z": "ex-tab",
-    "name": "",
-    "scope": null,
-    "uncaught": false,
-    "x": 340,
-    "y": 280,
-    "wires": [["ex-debug-error"]]
-  },
-  {
-    "id": "ex-debug-error",
-    "type": "debug",
-    "z": "ex-tab",
-    "name": "Error",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "complete": "error",
-    "targetType": "msg",
-    "x": 570,
-    "y": 280,
     "wires": []
   }
 ]
