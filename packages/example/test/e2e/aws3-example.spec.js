@@ -204,5 +204,9 @@ for (const theme of ["light", "dark"]) {
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /nr-theme-dark/ : /^(?!.*nr-theme-dark)/);
     await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
     await page.screenshot({ path: path.join(SHOTS, `aws3-example-${theme}.png`) });
+    // The dialog has two tabs: General (the operation) and Advanced (message properties, limits, credentials).
+    await page.click('a[href="#aws3-example-tab-advanced"]');
+    await expect(page.locator(`${P}-timeout`)).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS, `aws3-example-${theme}-advanced.png`) });
   });
 }

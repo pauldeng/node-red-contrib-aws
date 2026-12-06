@@ -96,13 +96,53 @@ async function assertNoOverflow(page) {
 }
 
 // Type a value and fire the change event that the editor validates on.
+// The dialogs have tabs (service nodes: General, Advanced; aws3-config: Connection, Assume role, Advanced). Open the
+// tab that holds a control before a test uses it or checks whether its row shows: a row in a hidden tab is always
+// hidden, so a "hidden" check there would prove nothing.
+async function showTab(page, selector) {
+  const pane = await page
+    .locator(selector)
+    .first()
+    .evaluate((el) => el.closest('[id^="aws3-"][id*="-tab-"]')?.id ?? "");
+  if (pane && !(await page.locator(`#${pane}`).isVisible())) await page.click(`a[href="#${pane}"]`);
+  if (pane) await expect(page.locator(`#${pane}`)).toBeVisible();
+}
+// Open each tab of the dialog in the top tray in turn: no overflow, and one screenshot for each tab. The first tab
+// keeps the plain name; the others add the id of the tab (for example "-advanced").
+async function screenshotTabs(page, name) {
+  const panes = await page
+    .locator(".red-ui-tray")
+    .last()
+    .locator('ul[id^="aws3-"][id$="-tabs"] a')
+    .evaluateAll((links) => links.map((a) => a.getAttribute("href").slice(1)));
+  expect(panes.length, "the dialog has tabs").toBeGreaterThan(1);
+  for (const [i, pane] of panes.entries()) {
+    await page.click(`a[href="#${pane}"]`);
+    await expect(page.locator(`#${pane}`)).toBeVisible();
+    await assertNoOverflow(page);
+    const suffix = i === 0 ? "" : `-${pane.split("-tab-")[1]}`;
+    await page.screenshot({ path: `${SHOTS}/${name}${suffix}.png` });
+  }
+  await page.click(`a[href="#${panes[0]}"]`);
+}
+async function setChecked(page, selector, checked) {
+  await showTab(page, selector);
+  await page.setChecked(selector, checked);
+}
+async function selectOption(page, selector, value) {
+  await showTab(page, selector);
+  await page.selectOption(selector, value);
+}
 async function setField(page, selector, value) {
+  await showTab(page, selector);
   await page.locator(selector).fill(String(value));
   await page.locator(selector).dispatchEvent("change");
 }
 // A typedInput hides its input: set the value through the widget, which fires the change event.
-const setTyped = (page, selector, value) =>
-  page.locator(selector).evaluate((el, v) => $(el).typedInput("value", v).trigger("change"), value);
+const setTyped = async (page, selector, value) => {
+  await showTab(page, selector);
+  await page.locator(selector).evaluate((el, v) => $(el).typedInput("value", v).trigger("change"), value);
+};
 const hasError = (page, selector) => expect(page.locator(selector)).toHaveClass(/input-error/);
 const noError = (page, selector) => expect(page.locator(selector)).not.toHaveClass(/input-error/);
 
@@ -202,9 +242,9 @@ async function checkCoreSettings(page, prefix = "node-input") {
   const hidden = { accessKeyId: false, secretAccessKey: false, sessionToken: false, profile: false };
   await expect(page.locator(id("credSource"))).toHaveValue("config");
   await expectRows(page, prefix, hidden);
-  await page.selectOption(id("credSource"), "keys");
+  await selectOption(page, id("credSource"), "keys");
   await expectRows(page, prefix, { ...hidden, accessKeyId: true, secretAccessKey: true, sessionToken: true });
-  await page.selectOption(id("credSource"), "profile");
+  await selectOption(page, id("credSource"), "profile");
   await expectRows(page, prefix, { ...hidden, profile: true });
   await run("profile", [
     ["", false],
@@ -212,7 +252,7 @@ async function checkCoreSettings(page, prefix = "node-input") {
     ["${AWS_PROFILE}", true],
     [" ${AWS_PROFILE}", false],
   ]);
-  await page.selectOption(id("credSource"), "config"); // a hidden profile never blocks
+  await selectOption(page, id("credSource"), "config"); // a hidden profile never blocks
   await noError(page, id("profile"));
 }
 
@@ -220,6 +260,7 @@ async function checkCoreSettings(page, prefix = "node-input") {
 async function expectRows(page, prefix, rows) {
   for (const [prop, shown] of Object.entries(rows)) {
     const loc = page.locator(`#${prefix}-${prop}`);
+    await showTab(page, `#${prefix}-${prop}`);
     await (shown ? expect(loc, `${prop} visible`).toBeVisible() : expect(loc, `${prop} hidden`).toBeHidden());
   }
 }
@@ -411,6 +452,10 @@ module.exports = {
   closeDialog,
   assertNoOverflow,
   setField,
+  selectOption,
+  setChecked,
+  showTab,
+  screenshotTabs,
   setTyped,
   checkCoreSettings,
   hasError,

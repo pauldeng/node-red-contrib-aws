@@ -35,7 +35,7 @@ test("persist and reopen: every field survives, credentials never reach /flows",
   await E.setField(page, `#${P}-name`, "sandbox");
   await E.setField(page, `#${P}-region`, "eu-west-2");
   await E.setField(page, `#${P}-endpoint`, "http://127.0.0.1:4566");
-  await page.selectOption(`#${P}-credMode`, "keys");
+  await E.selectOption(page, `#${P}-credMode`, "keys");
   await E.setField(page, `#${P}-accessKeyId`, "AKIAE2ETESTKEY");
   await E.setField(page, `#${P}-secretAccessKey`, "e2e-secret-value");
   await E.setField(page, `#${P}-sessionToken`, "e2e-token-value");
@@ -43,7 +43,7 @@ test("persist and reopen: every field survives, credentials never reach /flows",
   await E.setField(page, `#${P}-externalId`, "${E2E_EXTERNAL_ID}");
   await E.setField(page, `#${P}-sessionName`, "e2e-session");
   await E.setField(page, `#${P}-maxAttempts`, "5");
-  await page.selectOption(`#${P}-retryMode`, "adaptive");
+  await E.selectOption(page, `#${P}-retryMode`, "adaptive");
   await E.closeDialog(page, { config: true });
   await E.deployFromEditor(page, nr);
 
@@ -98,11 +98,11 @@ test("credMode toggle: chain hides the key and profile rows, profile shows the p
   await expect(page.locator(`#${P}-credMode`)).toHaveValue("chain");
   const rows = (profile, keys) => ({ profile, accessKeyId: keys, secretAccessKey: keys, sessionToken: keys });
   await E.expectRows(page, P, rows(false, false));
-  await page.selectOption(`#${P}-credMode`, "profile");
+  await E.selectOption(page, `#${P}-credMode`, "profile");
   await E.expectRows(page, P, rows(true, false));
-  await page.selectOption(`#${P}-credMode`, "keys");
+  await E.selectOption(page, `#${P}-credMode`, "keys");
   await E.expectRows(page, P, rows(false, true));
-  await page.selectOption(`#${P}-credMode`, "chain");
+  await E.selectOption(page, `#${P}-credMode`, "chain");
   await E.expectRows(page, P, rows(false, false));
   await E.expectRows(page, P, {
     roleArn: true,
@@ -183,7 +183,7 @@ test("validators in the open dialog mark region, endpoint, role, retry and profi
   }
   // The profile is required only in the mode profile.
   await E.noError(page, `#${P}-profile`);
-  await page.selectOption(`#${P}-credMode`, "profile");
+  await E.selectOption(page, `#${P}-credMode`, "profile");
   await E.hasError(page, `#${P}-profile`);
   await E.setField(page, `#${P}-profile`, "dev");
   await E.noError(page, `#${P}-profile`);
@@ -205,7 +205,7 @@ test("validators in the open dialog: a saved credMode that is not valid is marke
   await page.locator("#aws3-config-test").click();
   await expect(page.locator("#aws3-config-test-result")).toContainText("Select a valid credential mode");
   expect(sent).toBe(false);
-  await page.selectOption(`#${P}-credMode`, "keys");
+  await E.selectOption(page, `#${P}-credMode`, "keys");
   await E.noError(page, `#${P}-credMode`);
   await E.closeDialog(page, { save: false, config: true });
 });
@@ -393,6 +393,22 @@ test("keys mode without a secret: the runtime latches INVALID_CONFIG and shows i
   expect(status).toMatchObject({ fill: "red", shape: "ring", text: "INVALID_CONFIG" });
 });
 
+test("a saved value that is not valid in another tab opens that tab, so the error shows", async ({ page }) => {
+  for (const [props, tab, field] of [
+    [{ endpoint: "ftp://x" }, "advanced", "endpoint"],
+    [{ roleArn: "not-an-arn" }, "role", "roleArn"],
+    [{ maxAttempts: "bad" }, "advanced", null], // the number input shows "": only the saved value is not valid
+  ]) {
+    await nr.deploy([E.TAB, { ...E.CONFIG, ...props }, E.service("aws3-dynamodb", "ddb1", { operation: "get" })]);
+    await E.gotoEditor(page, nr);
+    await E.openConfig(page, "aws3-config", "cfg1");
+    await expect(page.locator(`#aws3-config-tab-${tab}`)).toBeVisible();
+    await expect(page.locator("#aws3-config-tab-connection")).toBeHidden();
+    if (field) await E.hasError(page, `#${P}-${field}`);
+    await E.closeDialog(page, { save: false, config: true });
+  }
+});
+
 test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) => {
   await nr.deploy([
     E.TAB,
@@ -411,7 +427,7 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await expect(page.locator("#aws3-config-test-result")).toContainText("INVALID_CONFIG");
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
       await E.assertNoOverflow(page);
-      await page.screenshot({ path: `${E.SHOTS}/aws3-config-${theme}-${vp.name}.png` });
+      await E.screenshotTabs(page, `aws3-config-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false, config: true });
     }
   }
@@ -488,7 +504,7 @@ test.describe("against LocalStack or AWS", () => {
     await E.openConfig(page, "aws3-config"); // a new node: nothing is saved
     await E.setField(page, `#${P}-region`, target.region);
     await E.setField(page, `#${P}-endpoint`, target.endpoint);
-    await page.selectOption(`#${P}-credMode`, "keys");
+    await E.selectOption(page, `#${P}-credMode`, "keys");
     await E.setField(page, `#${P}-accessKeyId`, "test");
     await E.setField(page, `#${P}-secretAccessKey`, "test");
     await page.locator("#aws3-config-test").click();

@@ -18,14 +18,14 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   await E.openNode(page, "sm1");
   await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
   await E.setField(page, `#${P}-name`, "db password");
-  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.selectOption(page, `#${P}-operation`, "getSecretValue");
   await E.setField(page, `#${P}-secretId`, "prod/db");
-  await page.selectOption(`#${P}-output`, "value");
-  await page.setChecked(`#${P}-parseJson`, true);
+  await E.selectOption(page, `#${P}-output`, "value");
+  await E.setChecked(page, `#${P}-parseJson`, true);
   await E.setField(page, `#${P}-timeout`, 45);
   await E.setTyped(page, `#${P}-inProp`, "req");
-  await page.setChecked(`#${P}-allowOverride`, true);
-  await page.selectOption(`#${P}-credSource`, "profile");
+  await E.setChecked(page, `#${P}-allowOverride`, true);
+  await E.selectOption(page, `#${P}-credSource`, "profile");
   await E.setField(page, `#${P}-profile`, "ops");
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
@@ -58,7 +58,7 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
 
   // Turn parseJson off: it must save as the boolean false (never the string "false") and reopen unchecked.
-  await page.setChecked(`#${P}-parseJson`, false);
+  await E.setChecked(page, `#${P}-parseJson`, false);
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
   expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
@@ -68,7 +68,7 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   await E.expectRows(page, P, { output: true, parseJson: true });
 
   // Output response saves too, and hides parseJson.
-  await page.selectOption(`#${P}-output`, "response");
+  await E.selectOption(page, `#${P}-output`, "response");
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
   expect(await E.savedFlow(nr, "sm1")).toMatchObject({ output: "response", parseJson: false });
@@ -101,7 +101,7 @@ test("per-operation rows, the timeout validator, the core settings and the crede
   await E.openNode(page, "sm1");
   await E.expectOperations(page, "secrets-manager", "aws3-secrets-manager");
   for (const op of OPS) {
-    await page.selectOption(`#${P}-operation`, op);
+    await E.selectOption(page, `#${P}-operation`, op);
     const get = op === "getSecretValue";
     await E.expectRows(page, P, {
       aws: true,
@@ -118,16 +118,16 @@ test("per-operation rows, the timeout validator, the core settings and the crede
     });
   }
   // parseJson follows the output: only for getSecretValue with output value.
-  await page.selectOption(`#${P}-operation`, "getSecretValue");
-  await page.selectOption(`#${P}-output`, "response");
+  await E.selectOption(page, `#${P}-operation`, "getSecretValue");
+  await E.selectOption(page, `#${P}-output`, "response");
   await E.expectRows(page, P, { secretId: true, output: true, parseJson: false });
-  await page.selectOption(`#${P}-output`, "value");
+  await E.selectOption(page, `#${P}-output`, "value");
   await E.expectRows(page, P, { output: true, parseJson: true });
   // output stays on response while the operation changes: no row comes back by itself.
-  await page.selectOption(`#${P}-output`, "response");
-  await page.selectOption(`#${P}-operation`, "listSecrets");
+  await E.selectOption(page, `#${P}-output`, "response");
+  await E.selectOption(page, `#${P}-operation`, "listSecrets");
   await E.expectRows(page, P, { secretId: false, output: false, parseJson: false });
-  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.selectOption(page, `#${P}-operation`, "getSecretValue");
   await E.expectRows(page, P, { secretId: true, output: true, parseJson: false });
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   const timeout = `#${P}-timeout`;
@@ -153,14 +153,14 @@ test("validators in the open dialog: a saved output that is not valid is marked 
   await E.gotoEditor(page, nr);
   await E.openNode(page, "sm1");
   await E.hasError(page, `#${P}-output`);
-  await page.selectOption(`#${P}-output`, "value");
+  await E.selectOption(page, `#${P}-output`, "value");
   await E.noError(page, `#${P}-output`);
-  await page.selectOption(`#${P}-output`, "response");
+  await E.selectOption(page, `#${P}-output`, "response");
   await E.noError(page, `#${P}-output`);
   await E.closeDialog(page, { save: false });
   // A hidden output never blocks: describeSecret does not use it.
   await E.openNode(page, "sm1");
-  await page.selectOption(`#${P}-operation`, "describeSecret");
+  await E.selectOption(page, `#${P}-operation`, "describeSecret");
   await E.noError(page, `#${P}-output`);
   await E.closeDialog(page, { save: false });
   // The open dialog wins over the saved state: a saved bad output is hidden for listSecrets, marked once getSecretValue is chosen.
@@ -168,7 +168,7 @@ test("validators in the open dialog: a saved output that is not valid is marked 
   await E.gotoEditor(page, nr);
   await E.openNode(page, "sm1");
   await E.noError(page, `#${P}-output`);
-  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.selectOption(page, `#${P}-operation`, "getSecretValue");
   await E.hasError(page, `#${P}-output`);
   await E.closeDialog(page, { save: false });
 });
@@ -264,7 +264,7 @@ test("flow with missing optional properties opens without errors and shows the d
   await E.closeDialog(page, { save: false });
   await E.openNode(page, "sm2");
   await E.expectRows(page, P, { secretId: false, output: false, parseJson: false, timeout: true });
-  await page.selectOption(`#${P}-operation`, "getSecretValue");
+  await E.selectOption(page, `#${P}-operation`, "getSecretValue");
   await expect(page.locator(`#${P}-output`)).toHaveValue("value"); // a saved "" is backfilled like a missing output
   await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
   await E.closeDialog(page, { save: false });
@@ -293,7 +293,7 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.expectRows(page, P, { secretId: true, output: true, parseJson: true, timeout: true });
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
       await E.assertNoOverflow(page);
-      await page.screenshot({ path: `${E.SHOTS}/aws3-secrets-manager-${theme}-${vp.name}.png` });
+      await E.screenshotTabs(page, `aws3-secrets-manager-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false });
     }
   }
@@ -314,7 +314,7 @@ for (const [name, props] of [
     await E.openNode(page, "sm1");
     await E.hasError(page, `#${P}-operation`);
     await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
-    await page.selectOption(`#${P}-operation`, "getSecretValue");
+    await E.selectOption(page, `#${P}-operation`, "getSecretValue");
     await E.noError(page, `#${P}-operation`);
   });
 }

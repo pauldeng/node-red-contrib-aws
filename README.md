@@ -37,7 +37,7 @@ You can also use the Palette Manager. Install the core package and the service p
 4. Deploy the flow.
 5. Click the Inject button. The Debug sidebar shows the item that the flow wrote and read.
 
-If an operation fails, the Error Debug node shows `msg.error.code`.
+If an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow, add a Catch node.
 
 ## Credentials of the aws3-config node
 

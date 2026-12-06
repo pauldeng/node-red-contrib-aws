@@ -79,6 +79,17 @@
         sessionToken: { type: "password" },
       },
       oneditprepare: function () {
+        // Tabs, as in the Node-RED MQTT broker dialog. Name stays above them and Test connection below them.
+        const tabs = RED.tabs.create({
+          id: "aws3-config-tabs",
+          onchange: (tab) => {
+            $("#aws3-config-tabs-content").children().hide();
+            $("#" + tab.id).show();
+          },
+        });
+        tabs.addTab({ id: "aws3-config-tab-connection", label: "Connection" });
+        tabs.addTab({ id: "aws3-config-tab-role", label: "Assume role" });
+        tabs.addTab({ id: "aws3-config-tab-advanced", label: "Advanced" });
         const node = this;
         // Imported flow without these properties: the editor clears a select for a missing value.
         // Only undefined, null and "" get the default (as resolveSettings): a false or 0 stays invalid.
@@ -97,6 +108,23 @@
         };
         $("#node-config-input-credMode").on("change", show);
         show();
+        // Open the first tab that has a value that is not valid, so that the user sees the error.
+        const defaults = RED.nodes.getType("aws3-config").defaults;
+        const invalid = (name) => {
+          const v = defaults[name].validate;
+          // The saved value too (a number input shows "" for a saved "bad"). Nothing saved means the default.
+          return (
+            v &&
+            ((!unset(node[name]) && !v.call(node, node[name])) || !v.call(node, $("#node-config-input-" + name).val()))
+          );
+        };
+        const TABS = {
+          connection: ["region", "credMode", "profile"],
+          role: ["roleArn", "externalId", "sessionName"],
+          advanced: ["endpoint", "maxAttempts", "retryMode"],
+        };
+        const first = Object.keys(TABS).find((tab) => TABS[tab].some(invalid)) ?? "connection";
+        tabs.activateTab("aws3-config-tab-" + first);
         // Test connection: sends the values of the dialog (also unsaved) to the Node-RED server. An unchanged
         // password is the placeholder __PWRD__: the server takes the stored value.
         $("#aws3-config-test").on("click", function () {
@@ -196,61 +224,77 @@
       <input type="text" id="node-config-input-name" placeholder="Name" />
     </div>
     <div class="form-row">
-      <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
-      <input type="text" id="node-config-input-region" placeholder="us-east-1 or ${AWS_REGION}" />
+      <ul id="aws3-config-tabs"></ul>
     </div>
-    <div class="form-row">
-      <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
-      <input type="text" id="node-config-input-endpoint" placeholder="optional, e.g. http://localhost:4566" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
-      <div class="aws3-config-fit">
-        <select id="node-config-input-credMode">
-          <option value="chain">Default chain (env, ~/.aws, SSO, IAM role)</option>
-          <option value="profile">Named profile (~/.aws)</option>
-          <option value="keys">Access keys (stored in Node-RED)</option>
-        </select>
+    <div id="aws3-config-tabs-content">
+      <div id="aws3-config-tab-connection" style="display: none">
+        <div class="form-row">
+          <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
+          <input type="text" id="node-config-input-region" placeholder="us-east-1 or ${AWS_REGION}" />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
+          <div class="aws3-config-fit">
+            <select id="node-config-input-credMode">
+              <option value="chain">Default chain (env, ~/.aws, SSO, IAM role)</option>
+              <option value="profile">Named profile (~/.aws)</option>
+              <option value="keys">Access keys (stored in Node-RED)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row aws3-config-profile">
+          <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+          <input type="text" id="node-config-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
+        </div>
+        <div class="form-row aws3-config-keys">
+          <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+          <input type="text" id="node-config-input-accessKeyId" autocomplete="off" />
+        </div>
+        <div class="form-row aws3-config-keys">
+          <label for="node-config-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+          <input type="password" id="node-config-input-secretAccessKey" autocomplete="new-password" />
+        </div>
+        <div class="form-row aws3-config-keys">
+          <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+          <input
+            type="password"
+            id="node-config-input-sessionToken"
+            autocomplete="new-password"
+            placeholder="optional"
+          />
+        </div>
       </div>
-    </div>
-    <div class="form-row aws3-config-profile">
-      <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
-      <input type="text" id="node-config-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
-    </div>
-    <div class="form-row aws3-config-keys">
-      <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
-      <input type="text" id="node-config-input-accessKeyId" autocomplete="off" />
-    </div>
-    <div class="form-row aws3-config-keys">
-      <label for="node-config-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
-      <input type="password" id="node-config-input-secretAccessKey" autocomplete="new-password" />
-    </div>
-    <div class="form-row aws3-config-keys">
-      <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
-      <input type="password" id="node-config-input-sessionToken" autocomplete="new-password" placeholder="optional" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
-      <input type="text" id="node-config-input-roleArn" placeholder="optional" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
-      <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
-      <input type="text" id="node-config-input-sessionName" placeholder="optional" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
-      <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
-    </div>
-    <div class="form-row">
-      <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>
-      <select id="node-config-input-retryMode">
-        <option value="standard">Standard</option>
-        <option value="adaptive">Adaptive</option>
-      </select>
+      <div id="aws3-config-tab-role" style="display: none">
+        <div class="form-row">
+          <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
+          <input type="text" id="node-config-input-roleArn" placeholder="optional" />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
+          <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
+          <input type="text" id="node-config-input-sessionName" placeholder="optional" />
+        </div>
+      </div>
+      <div id="aws3-config-tab-advanced" style="display: none">
+        <div class="form-row">
+          <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
+          <input type="text" id="node-config-input-endpoint" placeholder="optional, e.g. http://localhost:4566" />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
+          <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>
+          <select id="node-config-input-retryMode">
+            <option value="standard">Standard</option>
+            <option value="adaptive">Adaptive</option>
+          </select>
+        </div>
+      </div>
     </div>
     <div class="form-row">
       <button type="button" id="aws3-config-test" class="red-ui-button">
@@ -265,6 +309,8 @@
   This node stores the region, endpoint, credentials, and retry settings for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
 
   ### Properties
+
+  The dialog has three tabs: Connection (Region and Credentials), Assume role (Role ARN, External ID, and Session name), and Advanced (Endpoint, Max attempts, and Retry mode). The name is above the tabs, and Test connection is below them.
 
   : Region (string) : AWS region, for example `us-east-1`.
   : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name, a password, a query, or a fragment in the URL. The endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust. Leave the field empty to use the public AWS endpoint.

@@ -78,7 +78,7 @@ test("S1: set up and run a put and a get from the editor", async ({ page }) => {
   await E.setField(page, "#node-config-input-endpoint", t.endpoint ?? "");
   await E.closeDialog(page, { config: true });
   await E.openNode(page, "put");
-  await page.selectOption(`#${P}-operation`, "put");
+  await E.selectOption(page, `#${P}-operation`, "put");
   await E.setField(page, `#${P}-table`, table);
   await E.closeDialog(page);
   await E.openNode(page, "get");
@@ -129,7 +129,7 @@ test('S3: Parse JSON from the dialog, and an imported text "false" is repaired b
   await expect(E.statusLabel(page, "get")).toHaveText("");
 
   await E.openNode(page, "get");
-  await page.setChecked(`#${P}-parseJson`, true);
+  await E.setChecked(page, `#${P}-parseJson`, true);
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
   await E.clickInject(page, "inj");
@@ -231,9 +231,9 @@ test("S2: Query with All pages shows the full count, and a Max pages below the p
   ]);
   await E.gotoEditor(page, nr);
   await E.openNode(page, "q");
-  await page.selectOption(`#${P}-operation`, "query");
+  await E.selectOption(page, `#${P}-operation`, "query");
   await E.setField(page, `#${P}-table`, table);
-  await page.setChecked(`#${P}-allPages`, true);
+  await E.setChecked(page, `#${P}-allPages`, true);
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
   await E.openDebug(page);
@@ -287,14 +287,14 @@ test("S6: keys typed in a new config node and in a service node persist (not the
   await E.setField(page, "#node-config-input-name", "e2e keys");
   await E.setField(page, "#node-config-input-region", t.region);
   await E.setField(page, "#node-config-input-endpoint", t.endpoint ?? "");
-  await page.selectOption("#node-config-input-credMode", "keys");
+  await E.selectOption(page, "#node-config-input-credMode", "keys");
   await E.setField(page, "#node-config-input-accessKeyId", "test");
   await E.setField(page, "#node-config-input-secretAccessKey", "e2e-config-secret");
   await E.closeDialog(page, { config: true });
   await E.closeDialog(page);
   await E.openNode(page, "ddb");
-  await page.selectOption(`#${P}-aws`, { label: "e2e keys" });
-  await page.selectOption(`#${P}-credSource`, "keys"); // persistence only: the own keys of the node
+  await E.selectOption(page, `#${P}-aws`, { label: "e2e keys" });
+  await E.selectOption(page, `#${P}-credSource`, "keys"); // persistence only: the own keys of the node
   await E.setField(page, `#${P}-accessKeyId`, "test");
   await E.setField(page, `#${P}-secretAccessKey`, "e2e-own-secret");
   await E.closeDialog(page);

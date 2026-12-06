@@ -31,14 +31,14 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   await E.openNode(page, "s31");
   await expect(page.locator(`#${P}-aws`)).toHaveValue("cfg1");
   await E.setField(page, `#${P}-name`, "report lister");
-  await page.selectOption(`#${P}-operation`, "listObjectsV2");
+  await E.selectOption(page, `#${P}-operation`, "listObjectsV2");
   await E.setField(page, `#${P}-bucket`, "reports");
   await E.setField(page, `#${P}-prefix`, "2026/");
-  await page.setChecked(`#${P}-allPages`, true);
+  await E.setChecked(page, `#${P}-allPages`, true);
   await E.setField(page, `#${P}-maxPages`, 7);
   await E.setField(page, `#${P}-timeout`, 45);
   await E.setTyped(page, `#${P}-outProp`, "res");
-  await page.selectOption(`#${P}-credSource`, "profile");
+  await E.selectOption(page, `#${P}-credSource`, "profile");
   await E.setField(page, `#${P}-profile`, "ops");
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
@@ -73,7 +73,7 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   await noErrors(page);
 
   // Turn allPages off: it must save as the boolean false (never the string "false") and reopen unchecked.
-  await page.setChecked(`#${P}-allPages`, false);
+  await E.setChecked(page, `#${P}-allPages`, false);
   await E.closeDialog(page);
   await E.deployFromEditor(page, nr);
   expect((await E.savedFlow(nr, "s31")).allPages).toBe(false);
@@ -85,7 +85,7 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
 
   // A getObject keeps its key and Max size.
   await E.openNode(page, "s31");
-  await page.selectOption(`#${P}-operation`, "getObject");
+  await E.selectOption(page, `#${P}-operation`, "getObject");
   await E.setField(page, `#${P}-key`, "a/b.txt");
   await E.setField(page, `#${P}-maxSize`, 2048);
   await E.closeDialog(page);
@@ -123,7 +123,7 @@ test("per-operation rows, the Operation options, the core settings and the crede
   await E.expectOperations(page, "s3", "aws3-s3");
   expect(await page.locator(`#${P}-operation option`).count()).toBe(OPS.length);
   for (const op of OPS) {
-    await page.selectOption(`#${P}-operation`, op);
+    await E.selectOption(page, `#${P}-operation`, op);
     await E.expectRows(page, P, {
       aws: true,
       operation: true,
@@ -147,16 +147,16 @@ test("bucket: required for every operation but listBuckets, and a hidden row nev
   await E.gotoEditor(page, nr);
   await E.openNode(page, "s31");
   for (const op of WITH_BUCKET) {
-    await page.selectOption(`#${P}-operation`, op);
+    await E.selectOption(page, `#${P}-operation`, op);
     await E.setField(page, `#${P}-bucket`, "");
     await E.hasError(page, `#${P}-bucket`);
     await E.setField(page, `#${P}-bucket`, "b1");
     await E.noError(page, `#${P}-bucket`);
   }
   await E.setField(page, `#${P}-bucket`, "");
-  await page.selectOption(`#${P}-operation`, "listBuckets");
+  await E.selectOption(page, `#${P}-operation`, "listBuckets");
   await E.noError(page, `#${P}-bucket`);
-  await page.selectOption(`#${P}-operation`, "deleteObject");
+  await E.selectOption(page, `#${P}-operation`, "deleteObject");
   await E.hasError(page, `#${P}-bucket`);
   await E.closeDialog(page, { save: false });
 });
@@ -178,7 +178,7 @@ test("maxPages 1-100 and maxSize 1-104857600 in the open dialog, and a hidden ro
     await E.setField(page, size, value);
     await (valid ? E.noError : E.hasError)(page, size);
   }
-  await page.selectOption(`#${P}-operation`, "listObjectsV2");
+  await E.selectOption(page, `#${P}-operation`, "listObjectsV2");
   const pages = `#${P}-maxPages`;
   for (const [value, valid] of [
     ["0", false],
@@ -193,14 +193,14 @@ test("maxPages 1-100 and maxSize 1-104857600 in the open dialog, and a hidden ro
   }
   // Max size is judged only for getObject, Max pages only for listObjectsV2.
   await E.setField(page, pages, "0");
-  await page.selectOption(`#${P}-operation`, "getObject");
+  await E.selectOption(page, `#${P}-operation`, "getObject");
   await E.setField(page, size, "0");
   await E.hasError(page, size);
   await E.noError(page, pages);
-  await page.selectOption(`#${P}-operation`, "listObjectsV2");
+  await E.selectOption(page, `#${P}-operation`, "listObjectsV2");
   await E.noError(page, size);
   await E.hasError(page, pages);
-  await page.selectOption(`#${P}-operation`, "putObject");
+  await E.selectOption(page, `#${P}-operation`, "putObject");
   await E.noError(page, size);
   await E.noError(page, pages);
   await E.closeDialog(page, { save: false });
@@ -219,12 +219,12 @@ test("Override: the row is hidden, but a saved true shows it with a reason, and 
   await expect(page.locator(".aws3-s3-override")).toContainText("Not allowed");
   await E.hasError(page, `#${P}-allowOverride`);
   // listBuckets has no bucket: the runtime accepts Override there, and the row is not needed.
-  await page.selectOption(`#${P}-operation`, "listBuckets");
+  await E.selectOption(page, `#${P}-operation`, "listBuckets");
   await E.expectRows(page, P, { allowOverride: false });
   await E.noError(page, `#${P}-allowOverride`);
-  await page.selectOption(`#${P}-operation`, "putObject");
+  await E.selectOption(page, `#${P}-operation`, "putObject");
   await E.expectRows(page, P, { allowOverride: true });
-  await page.setChecked(`#${P}-allowOverride`, false);
+  await E.setChecked(page, `#${P}-allowOverride`, false);
   await E.noError(page, `#${P}-allowOverride`);
   await E.expectRows(page, P, { allowOverride: true }); // stays until the dialog closes: no jump under the cursor
   await E.closeDialog(page);
@@ -380,7 +380,7 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.openNode(page, "s31");
       await E.expectRows(page, P, { ...shown("listObjectsV2"), timeout: true, allowOverride: false });
       await noErrors(page);
-      await page.screenshot({ path: `${E.SHOTS}/aws3-s3-${theme}-${vp.name}.png` });
+      await E.screenshotTabs(page, `aws3-s3-${theme}-${vp.name}`);
       await E.assertNoOverflow(page);
       await E.closeDialog(page, { save: false });
     }
@@ -408,7 +408,7 @@ for (const [name, props] of [
     await E.openNode(page, "s31");
     await E.hasError(page, `#${P}-operation`);
     await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
-    await page.selectOption(`#${P}-operation`, "listBuckets");
+    await E.selectOption(page, `#${P}-operation`, "listBuckets");
     await E.noError(page, `#${P}-operation`);
   });
 }

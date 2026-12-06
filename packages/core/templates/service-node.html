@@ -116,6 +116,16 @@
         return this.name || (this.operation ? "example " + this.operation : "example");
       },
       oneditprepare: function () {
+        // Tabs, as in the Node-RED MQTT broker dialog: the common settings first, the rest in Advanced.
+        var tabs = RED.tabs.create({
+          id: "aws3-example-tabs",
+          onchange: function (tab) {
+            $("#aws3-example-tabs-content").children().hide();
+            $("#" + tab.id).show();
+          },
+        });
+        tabs.addTab({ id: "aws3-example-tab-general", label: "General" });
+        tabs.addTab({ id: "aws3-example-tab-advanced", label: "Advanced" });
         // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only true is on.
         $("#node-input-allowOverride").prop("checked", this.allowOverride === true);
         // An empty saved value means payload at runtime. Show it, then make the widgets.
@@ -151,6 +161,27 @@
         }
         select.on("change", update);
         update();
+        // A saved value that is not valid in the Advanced tab: open that tab, so that the user sees the error. Check the
+        // saved value too: a number input shows "" for a saved "bad", and "" is valid (the default).
+        var defaults = RED.nodes.getType("aws3-example").defaults;
+        var advancedInvalid = [
+          "inProp",
+          "outProp",
+          "maxConcurrent",
+          "queueLimit",
+          "credSource",
+          "profile",
+          "timeout",
+        ].some(function (name) {
+          var check = defaults[name].validate;
+          var saved = this[name];
+          return (
+            check &&
+            ((saved !== undefined && saved !== null && saved !== "" && !check.call(this, saved)) ||
+              !check.call(this, $("#node-input-" + name).val()))
+          );
+        }, this);
+        tabs.activateTab("aws3-example-tab-" + (advancedInvalid ? "advanced" : "general"));
       },
     });
   })();
@@ -158,97 +189,106 @@
 
 <script type="text/html" data-template-name="aws3-example">
   <div class="form-row">
-    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
-    <input type="text" id="node-input-aws" />
+    <ul id="aws3-example-tabs"></ul>
   </div>
-  <div class="form-row">
-    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-    <select id="node-input-operation"></select>
-  </div>
-  <div class="form-row aws3-example-resource">
-    <label for="node-input-resourceId"><i class="fa fa-tag"></i> Resource</label>
-    <input type="text" id="node-input-resourceId" placeholder="resource ID" />
-  </div>
-  <div class="form-row aws3-example-verbose">
-    <label for="node-input-verbose"><i class="fa fa-list"></i> Verbose</label>
-    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
-      <input type="checkbox" id="node-input-verbose" style="width: auto; margin: 3px 0 0" />
-      <span>Return all details.</span>
-    </span>
-  </div>
-  <div class="form-row">
-    <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
-    <input type="text" id="node-input-inProp" style="width: 70%" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
-    <input type="text" id="node-input-outProp" style="width: 70%" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
-    <input
-      type="number"
-      id="node-input-maxConcurrent"
-      min="1"
-      max="1000"
-      step="1"
-      placeholder="10"
-      style="width: 80px"
-    />
-    at once (1–1000)
-  </div>
-  <div class="form-row">
-    <label for="node-input-queueLimit"><i class="fa fa-list-ol"></i> Queue limit</label>
-    <input
-      type="number"
-      id="node-input-queueLimit"
-      min="0"
-      max="100000"
-      step="1"
-      placeholder="1000"
-      style="width: 80px"
-    />
-    waiting (0–100000)
-  </div>
-  <div class="form-row aws3-example-resource">
-    <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
-    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
-      <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
-      <span>A message can use a different resource.</span>
-    </span>
-  </div>
-  <div class="form-row">
-    <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
-    <select id="node-input-credSource" style="width: 70%">
-      <option value="config">From the AWS node</option>
-      <option value="profile">Named profile (~/.aws)</option>
-      <option value="keys">Access keys (stored in Node-RED)</option>
-    </select>
-  </div>
-  <div class="form-row aws3-example-profile">
-    <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
-    <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
-  </div>
-  <div class="form-row aws3-example-keys">
-    <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
-    <input type="text" id="node-input-accessKeyId" autocomplete="off" />
-  </div>
-  <div class="form-row aws3-example-keys">
-    <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
-    <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
-  </div>
-  <div class="form-row aws3-example-keys">
-    <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
-    <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
-    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
-    seconds (1–900)
-  </div>
-  <div class="form-row">
-    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-input-name" placeholder="Name" />
+  <div id="aws3-example-tabs-content">
+    <div id="aws3-example-tab-general" style="display: none">
+      <div class="form-row">
+        <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+        <input type="text" id="node-input-aws" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+        <select id="node-input-operation"></select>
+      </div>
+      <div class="form-row aws3-example-resource">
+        <label for="node-input-resourceId"><i class="fa fa-tag"></i> Resource</label>
+        <input type="text" id="node-input-resourceId" placeholder="resource ID" />
+      </div>
+      <div class="form-row aws3-example-verbose">
+        <label for="node-input-verbose"><i class="fa fa-list"></i> Verbose</label>
+        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+          <input type="checkbox" id="node-input-verbose" style="width: auto; margin: 3px 0 0" />
+          <span>Return all details.</span>
+        </span>
+      </div>
+      <div class="form-row aws3-example-resource">
+        <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
+        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+          <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
+          <span>A message can use a different resource.</span>
+        </span>
+      </div>
+      <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name" />
+      </div>
+    </div>
+    <div id="aws3-example-tab-advanced" style="display: none">
+      <div class="form-row">
+        <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
+        <input type="text" id="node-input-inProp" style="width: 70%" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
+        <input type="text" id="node-input-outProp" style="width: 70%" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
+        <input
+          type="number"
+          id="node-input-maxConcurrent"
+          min="1"
+          max="1000"
+          step="1"
+          placeholder="10"
+          style="width: 80px"
+        />
+        at once (1–1000)
+      </div>
+      <div class="form-row">
+        <label for="node-input-queueLimit"><i class="fa fa-list-ol"></i> Queue limit</label>
+        <input
+          type="number"
+          id="node-input-queueLimit"
+          min="0"
+          max="100000"
+          step="1"
+          placeholder="1000"
+          style="width: 80px"
+        />
+        waiting (0–100000)
+      </div>
+      <div class="form-row">
+        <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
+        <select id="node-input-credSource" style="width: 70%">
+          <option value="config">From the AWS node</option>
+          <option value="profile">Named profile (~/.aws)</option>
+          <option value="keys">Access keys (stored in Node-RED)</option>
+        </select>
+      </div>
+      <div class="form-row aws3-example-profile">
+        <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+        <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
+      </div>
+      <div class="form-row aws3-example-keys">
+        <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+        <input type="text" id="node-input-accessKeyId" autocomplete="off" />
+      </div>
+      <div class="form-row aws3-example-keys">
+        <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+        <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
+      </div>
+      <div class="form-row aws3-example-keys">
+        <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+        <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+        <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+        seconds (1–900)
+      </div>
+    </div>
   </div>
 </script>
 
@@ -271,6 +311,8 @@
   : remove : One line about the operation. Input: `ResourceId`. Refer to [Remove](https://docs.aws.amazon.com/).
 
   ### Settings
+
+  The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
 
   : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
   : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).

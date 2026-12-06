@@ -154,6 +154,16 @@
         return this.name || (this.operation ? "s3 " + this.operation : "s3");
       },
       oneditprepare: function () {
+        // Tabs, as in the Node-RED MQTT broker dialog: the common settings first, the rest in Advanced.
+        var tabs = RED.tabs.create({
+          id: "aws3-s3-tabs",
+          onchange: function (tab) {
+            $("#aws3-s3-tabs-content").children().hide();
+            $("#" + tab.id).show();
+          },
+        });
+        tabs.addTab({ id: "aws3-s3-tab-general", label: "General" });
+        tabs.addTab({ id: "aws3-s3-tab-advanced", label: "Advanced" });
         // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only true is on.
         $("#node-input-allowOverride").prop("checked", this.allowOverride === true);
         $("#node-input-allPages").prop("checked", this.allPages === true);
@@ -190,6 +200,27 @@
         }
         select.on("change", update);
         update();
+        // A saved value that is not valid in the Advanced tab: open that tab, so that the user sees the error. Check the
+        // saved value too: a number input shows "" for a saved "bad", and "" is valid (the default).
+        var defaults = RED.nodes.getType("aws3-s3").defaults;
+        var advancedInvalid = [
+          "inProp",
+          "outProp",
+          "maxConcurrent",
+          "queueLimit",
+          "credSource",
+          "profile",
+          "timeout",
+        ].some(function (name) {
+          var check = defaults[name].validate;
+          var saved = this[name];
+          return (
+            check &&
+            ((saved !== undefined && saved !== null && saved !== "" && !check.call(this, saved)) ||
+              !check.call(this, $("#node-input-" + name).val()))
+          );
+        }, this);
+        tabs.activateTab("aws3-s3-tab-" + (advancedInvalid ? "advanced" : "general"));
       },
     });
   })();
@@ -197,123 +228,132 @@
 
 <script type="text/html" data-template-name="aws3-s3">
   <div class="form-row">
-    <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
-    <input type="text" id="node-input-aws" />
+    <ul id="aws3-s3-tabs"></ul>
   </div>
-  <div class="form-row">
-    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-    <select id="node-input-operation"></select>
-  </div>
-  <div class="form-row aws3-s3-bucket">
-    <label for="node-input-bucket"><i class="fa fa-folder-o"></i> Bucket</label>
-    <input type="text" id="node-input-bucket" placeholder="bucket name" />
-  </div>
-  <div class="form-row aws3-s3-key">
-    <label for="node-input-key"><i class="fa fa-file-o"></i> Key</label>
-    <input type="text" id="node-input-key" placeholder="object key, for example reports/2026.csv" />
-  </div>
-  <div class="form-row aws3-s3-prefix">
-    <label for="node-input-prefix"><i class="fa fa-filter"></i> Prefix</label>
-    <input type="text" id="node-input-prefix" placeholder="optional, for example reports/" />
-  </div>
-  <div class="form-row aws3-s3-maxSize">
-    <label for="node-input-maxSize"><i class="fa fa-arrows-h"></i> Max size</label>
-    <input
-      type="number"
-      id="node-input-maxSize"
-      min="1"
-      max="104857600"
-      step="1"
-      placeholder="10485760"
-      style="width: 120px"
-    />
-    bytes (up to 100 MiB)
-  </div>
-  <div class="form-row aws3-s3-allPages">
-    <label for="node-input-allPages"><i class="fa fa-list"></i> All pages</label>
-    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
-      <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
-      <span>Read every page of the listing, not only the first one.</span>
-    </span>
-  </div>
-  <div class="form-row aws3-s3-maxPages">
-    <label for="node-input-maxPages"><i class="fa fa-files-o"></i> Max pages</label>
-    <input type="number" id="node-input-maxPages" min="1" max="100" step="1" placeholder="10" style="width: 80px" />
-    (1–100)
-  </div>
-  <div class="form-row aws3-s3-override">
-    <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
-    <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
-      <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
-      <span>Not allowed for S3. Turn it off.</span>
-    </span>
-  </div>
-  <div class="form-row">
-    <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
-    <input type="text" id="node-input-inProp" style="width: 70%" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
-    <input type="text" id="node-input-outProp" style="width: 70%" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
-    <input
-      type="number"
-      id="node-input-maxConcurrent"
-      min="1"
-      max="1000"
-      step="1"
-      placeholder="10"
-      style="width: 80px"
-    />
-    at once (1–1000)
-  </div>
-  <div class="form-row">
-    <label for="node-input-queueLimit"><i class="fa fa-list-ol"></i> Queue limit</label>
-    <input
-      type="number"
-      id="node-input-queueLimit"
-      min="0"
-      max="100000"
-      step="1"
-      placeholder="1000"
-      style="width: 80px"
-    />
-    waiting (0–100000)
-  </div>
-  <div class="form-row">
-    <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
-    <select id="node-input-credSource" style="width: 70%">
-      <option value="config">From the AWS node</option>
-      <option value="profile">Named profile (~/.aws)</option>
-      <option value="keys">Access keys (stored in Node-RED)</option>
-    </select>
-  </div>
-  <div class="form-row aws3-s3-profile">
-    <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
-    <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
-  </div>
-  <div class="form-row aws3-s3-keys">
-    <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
-    <input type="text" id="node-input-accessKeyId" autocomplete="off" />
-  </div>
-  <div class="form-row aws3-s3-keys">
-    <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
-    <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
-  </div>
-  <div class="form-row aws3-s3-keys">
-    <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
-    <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
-    <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
-    seconds (1–900)
-  </div>
-  <div class="form-row">
-    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-input-name" placeholder="Name" />
+  <div id="aws3-s3-tabs-content">
+    <div id="aws3-s3-tab-general" style="display: none">
+      <div class="form-row">
+        <label for="node-input-aws"><i class="fa fa-cloud"></i> AWS</label>
+        <input type="text" id="node-input-aws" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+        <select id="node-input-operation"></select>
+      </div>
+      <div class="form-row aws3-s3-bucket">
+        <label for="node-input-bucket"><i class="fa fa-folder-o"></i> Bucket</label>
+        <input type="text" id="node-input-bucket" placeholder="bucket name" />
+      </div>
+      <div class="form-row aws3-s3-key">
+        <label for="node-input-key"><i class="fa fa-file-o"></i> Key</label>
+        <input type="text" id="node-input-key" placeholder="object key, for example reports/2026.csv" />
+      </div>
+      <div class="form-row aws3-s3-prefix">
+        <label for="node-input-prefix"><i class="fa fa-filter"></i> Prefix</label>
+        <input type="text" id="node-input-prefix" placeholder="optional, for example reports/" />
+      </div>
+      <div class="form-row aws3-s3-maxSize">
+        <label for="node-input-maxSize"><i class="fa fa-arrows-h"></i> Max size</label>
+        <input
+          type="number"
+          id="node-input-maxSize"
+          min="1"
+          max="104857600"
+          step="1"
+          placeholder="10485760"
+          style="width: 120px"
+        />
+        bytes (up to 100 MiB)
+      </div>
+      <div class="form-row aws3-s3-allPages">
+        <label for="node-input-allPages"><i class="fa fa-list"></i> All pages</label>
+        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+          <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
+          <span>Read every page of the listing, not only the first one.</span>
+        </span>
+      </div>
+      <div class="form-row aws3-s3-maxPages">
+        <label for="node-input-maxPages"><i class="fa fa-files-o"></i> Max pages</label>
+        <input type="number" id="node-input-maxPages" min="1" max="100" step="1" placeholder="10" style="width: 80px" />
+        (1–100)
+      </div>
+      <div class="form-row aws3-s3-override">
+        <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
+        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+          <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
+          <span>Not allowed for S3. Turn it off.</span>
+        </span>
+      </div>
+      <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name" />
+      </div>
+    </div>
+    <div id="aws3-s3-tab-advanced" style="display: none">
+      <div class="form-row">
+        <label for="node-input-inProp"><i class="fa fa-sign-in"></i> Read from</label>
+        <input type="text" id="node-input-inProp" style="width: 70%" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
+        <input type="text" id="node-input-outProp" style="width: 70%" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
+        <input
+          type="number"
+          id="node-input-maxConcurrent"
+          min="1"
+          max="1000"
+          step="1"
+          placeholder="10"
+          style="width: 80px"
+        />
+        at once (1–1000)
+      </div>
+      <div class="form-row">
+        <label for="node-input-queueLimit"><i class="fa fa-list-ol"></i> Queue limit</label>
+        <input
+          type="number"
+          id="node-input-queueLimit"
+          min="0"
+          max="100000"
+          step="1"
+          placeholder="1000"
+          style="width: 80px"
+        />
+        waiting (0–100000)
+      </div>
+      <div class="form-row">
+        <label for="node-input-credSource"><i class="fa fa-key"></i> Credentials</label>
+        <select id="node-input-credSource" style="width: 70%">
+          <option value="config">From the AWS node</option>
+          <option value="profile">Named profile (~/.aws)</option>
+          <option value="keys">Access keys (stored in Node-RED)</option>
+        </select>
+      </div>
+      <div class="form-row aws3-s3-profile">
+        <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+        <input type="text" id="node-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
+      </div>
+      <div class="form-row aws3-s3-keys">
+        <label for="node-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+        <input type="text" id="node-input-accessKeyId" autocomplete="off" />
+      </div>
+      <div class="form-row aws3-s3-keys">
+        <label for="node-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+        <input type="password" id="node-input-secretAccessKey" autocomplete="new-password" />
+      </div>
+      <div class="form-row aws3-s3-keys">
+        <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+        <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+        <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+        seconds (1–900)
+      </div>
+    </div>
   </div>
 </script>
 
@@ -340,6 +380,8 @@
   : listObjectsV2 : Lists the objects of a bucket. Input: Bucket (the field, required), Prefix (the field), ContinuationToken (optional). With All pages off, one page is read. With All pages on, the node reads each page up to Max pages. [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
 
   ### Settings
+
+  The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
 
   : Override (boolean) : Not allowed for S3, because it would let a message choose the bucket. The field shows only in a node that was saved with Override on (for example an imported flow). Turn it off. Until then the node fails with `INVALID_CONFIG`, except for listBuckets.
   : Bucket (string) : The bucket of the operation. Required for every operation but listBuckets. A message cannot choose another bucket.

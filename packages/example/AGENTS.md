@@ -74,7 +74,7 @@ Do the steps in sequence. Do not start a step before the done-check of the step 
 - Never put a secret, a credential, an endpoint, or response text in a log, a node status, or `msg.error`. Sanitize an error that can hold secret text.
 - Secrets are Node-RED credentials only. Endpoint and credentials come from `aws3-config`. A message cannot change them.
 - Validate each node property at runtime in `validate`, also when the editor validates it. Imported flows skip the editor.
-- Keep the editor structure of the template: one `OPERATIONS` table, the core properties, the credentials outside `defaults`, and the row ids.
+- Keep the editor structure of the template: one `OPERATIONS` table, the core properties, the credentials outside `defaults`, the row ids, and the two tabs (General for your operation rows, Advanced for the core rows; GUIDE, "The editor part").
 - Put the core package in `peerDependencies` (and `devDependencies`), never in `dependencies`. Do not add `"node-red".dependencies`.
 - Pin `@aws-sdk/*` to one exact version, equal to the SDK version of the core package.
 - Do not add a `schedule` trigger to a workflow.

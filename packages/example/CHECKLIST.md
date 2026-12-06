@@ -51,6 +51,7 @@ Do each gate before a release. Each gate has a check. Report each gate as passed
 - [ ] The `OPERATIONS` table and `spec.operations` have the same keys. Verify with: the `checkService` unit test and the e2e test of the Operation options
 - [ ] A hidden row does not block a deploy. Each validator accepts what the runtime accepts. Verify with: `npm run test:e2e`
 - [ ] The help lists each operation, its input keys, an AWS API link, and the error codes. Verify with: read the editor file
+- [ ] The dialog has the tabs of the template: your operation rows in General, the core rows in Advanced. A saved value that is not valid in Advanced opens that tab. Verify with: the e2e screenshots of each tab, and an e2e test that imports a node with a bad timeout
 - [ ] The dialog is correct in the light theme and in a dark theme. Verify with: the e2e screenshots
 - [ ] Save, close, and open keeps the values. Verify with: `npm run test:e2e`
 
