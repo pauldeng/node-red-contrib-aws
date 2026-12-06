@@ -170,71 +170,82 @@
       margin-top: 6px;
       overflow-wrap: anywhere;
     }
+    /* Scoped to this dialog: the dialog of a service node stays open under it. */
+    .aws3-config-form .form-row label {
+      width: 125px;
+      white-space: nowrap;
+    }
+    .aws3-config-form .form-row input:not([type="checkbox"]),
+    .aws3-config-form .form-row select {
+      width: calc(100% - 130px);
+    }
   </style>
-  <div class="form-row">
-    <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-config-input-name" placeholder="Name" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
-    <input type="text" id="node-config-input-region" placeholder="us-east-1 or ${AWS_REGION}" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
-    <input type="text" id="node-config-input-endpoint" placeholder="optional, e.g. http://localhost:4566" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
-    <select id="node-config-input-credMode">
-      <option value="chain">Default provider chain</option>
-      <option value="profile">Named profile</option>
-      <option value="keys">Access keys</option>
-    </select>
-  </div>
-  <div class="form-row aws3-config-profile">
-    <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
-    <input type="text" id="node-config-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
-  </div>
-  <div class="form-row aws3-config-keys">
-    <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
-    <input type="text" id="node-config-input-accessKeyId" autocomplete="off" />
-  </div>
-  <div class="form-row aws3-config-keys">
-    <label for="node-config-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
-    <input type="password" id="node-config-input-secretAccessKey" autocomplete="new-password" />
-  </div>
-  <div class="form-row aws3-config-keys">
-    <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
-    <input type="password" id="node-config-input-sessionToken" autocomplete="new-password" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
-    <input type="text" id="node-config-input-roleArn" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
-    <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
-    <input type="text" id="node-config-input-sessionName" placeholder="optional" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
-    <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
-  </div>
-  <div class="form-row">
-    <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>
-    <select id="node-config-input-retryMode">
-      <option value="standard">Standard</option>
-      <option value="adaptive">Adaptive</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <button type="button" id="aws3-config-test" class="red-ui-button">
-      <i class="fa fa-plug"></i> Test connection
-    </button>
-    <span id="aws3-config-test-result" role="status"></span>
+  <div class="aws3-config-form">
+    <div class="form-row">
+      <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
+      <input type="text" id="node-config-input-name" placeholder="Name" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-region"><i class="fa fa-globe"></i> Region</label>
+      <input type="text" id="node-config-input-region" placeholder="us-east-1 or ${AWS_REGION}" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-endpoint"><i class="fa fa-link"></i> Endpoint</label>
+      <input type="text" id="node-config-input-endpoint" placeholder="optional, e.g. http://localhost:4566" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-credMode"><i class="fa fa-key"></i> Credentials</label>
+      <select id="node-config-input-credMode">
+        <option value="chain">Default provider chain</option>
+        <option value="profile">Named profile</option>
+        <option value="keys">Access keys</option>
+      </select>
+    </div>
+    <div class="form-row aws3-config-profile">
+      <label for="node-config-input-profile"><i class="fa fa-id-card"></i> Profile</label>
+      <input type="text" id="node-config-input-profile" placeholder="profile name or ${AWS_PROFILE}" />
+    </div>
+    <div class="form-row aws3-config-keys">
+      <label for="node-config-input-accessKeyId"><i class="fa fa-user"></i> Access key ID</label>
+      <input type="text" id="node-config-input-accessKeyId" autocomplete="off" />
+    </div>
+    <div class="form-row aws3-config-keys">
+      <label for="node-config-input-secretAccessKey"><i class="fa fa-lock"></i> Secret key</label>
+      <input type="password" id="node-config-input-secretAccessKey" autocomplete="new-password" />
+    </div>
+    <div class="form-row aws3-config-keys">
+      <label for="node-config-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
+      <input type="password" id="node-config-input-sessionToken" autocomplete="new-password" placeholder="optional" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
+      <input type="text" id="node-config-input-roleArn" placeholder="optional" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
+      <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
+      <input type="text" id="node-config-input-sessionName" placeholder="optional" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
+      <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
+    </div>
+    <div class="form-row">
+      <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>
+      <select id="node-config-input-retryMode">
+        <option value="standard">Standard</option>
+        <option value="adaptive">Adaptive</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <button type="button" id="aws3-config-test" class="red-ui-button">
+        <i class="fa fa-plug"></i> Test connection
+      </button>
+      <span id="aws3-config-test-result" role="status"></span>
+    </div>
   </div>
 </script>
 
