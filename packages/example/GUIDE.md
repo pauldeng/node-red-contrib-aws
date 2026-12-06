@@ -127,7 +127,7 @@ Each operation has exactly one of `command` or `run`.
 
 `run` is an async function for work that one command cannot do, for example requests for many pages. It receives one object: `{ client, input, config, node, signal }`. Its return value is the output property (`msg.payload` by default) as it is. Call `normalize` yourself if you need it. Pass `signal` to every SDK call as `client.send(new Command(input), { abortSignal: signal })`. The SDK option is `abortSignal`. The SDK disregards the key `signal`. A `run` function that disregards `signal` still stops at the time limit, but its work continues in the background. The `listItems` operation of the example shows the pattern.
 
-Some responses have a stream, for example `Body` of the S3 `GetObject`. `normalize` does not read streams, and a stream cannot go into a message. Use `run` and read the stream to the end before you return. The whole body goes into memory, so set a size limit: a large object can stop the Node-RED process. A size limit must apply before the data is in memory: check the size that the response gives, and when the size is unknown, refuse, or count the bytes while you read and stop at the limit. The bucket is a destination key, so `validate` locks it (refer to "Destination keys"):
+Some responses have a stream, for example `Body` of the S3 `GetObject`. `normalize` does not read streams, and a stream cannot go into a message. Use `run` and read the stream to the end before you return. The whole body goes into memory, so set a size limit: a large object can stop the Node-RED process. A size limit must apply before the data is in memory: refuse a declared size above the limit, and count the bytes while you read and stop at the limit. The declared size can be wrong or absent. The bucket is a destination key, so `validate` locks it (refer to "Destination keys"):
 
 ```js
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -136,20 +136,29 @@ function requireBucket(config) {
     throw new AwsNodeError("INVALID_CONFIG", "Bucket is required");
   if (config.allowOverride === true) throw new AwsNodeError("INVALID_CONFIG", "Override is not allowed for the bucket");
 }
-// in spec.operations:
-getObject: {
-  fields: { bucket: "Bucket", key: "Key" },
-  validate: requireBucket,
-  run: async ({ client, input, signal }) => {
-    const { Body, ...rest } = await client.send(new GetObjectCommand(input), { abortSignal: signal });
-    if (!(rest.ContentLength <= MAX_BYTES)) {
-      Body.destroy(); // close the connection without reading the body
-      throw new AwsNodeError("TOO_LARGE", `The object is larger than ${MAX_BYTES} bytes`);
-    }
-    return { ...normalize(rest), Body: Buffer.from(await Body.transformToByteArray()) };
-  },
-},
+async function getObject({ client, input, signal }) {
+  // Key material is not allowed in a message (SECURITY.md, "Input").
+  if (Object.hasOwn(input, "SSECustomerKey")) throw new AwsNodeError("INVALID_INPUT", "SSECustomerKey is not allowed");
+  const { Body, ...rest } = await client.send(new GetObjectCommand(input), { abortSignal: signal });
+  const tooLarge = new AwsNodeError("TOO_LARGE", `The object is larger than ${MAX_BYTES} bytes`);
+  if (rest.ContentLength > MAX_BYTES) {
+    Body.destroy(); // an early check: close the connection without reading the body
+    throw tooLarge;
+  }
+  // The declared size can be wrong or absent: count the bytes while you read. A throw in the loop closes the stream.
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of Body) {
+    size += chunk.length;
+    if (size > MAX_BYTES) throw tooLarge;
+    chunks.push(chunk);
+  }
+  return { ...normalize(rest), Body: Buffer.concat(chunks) };
+}
+// in spec.operations: getObject: { fields: { bucket: "Bucket", key: "Key" }, validate: requireBucket, run: getObject }
 ```
+
+Export `getObject` and unit-test the byte count with a fake client whose declared size is too small: the HTTP layer of a real target stops at the declared size.
 
 The `input` is a copy of the input property (`msg.payload` by default). If it is missing or `null`, `input` is `{}`. If it is not a plain object, the message fails with `INVALID_INPUT`. The `config` is the saved properties of the node.
 
@@ -210,7 +219,7 @@ When Node-RED stops the node, the core package cancels the messages that are not
 Start from `nodes/aws3-example.html`. It is the template `templates/service-node.html` of the core package with the example operations. The template is also in the installed package at `node_modules/@pauldeng/node-red-contrib-aws/templates/`. Replace the type name, the `OPERATIONS` table, and the fields. If no operation has a field, remove the field rows, the Override row, the related properties, and the row names in the table. Change `paletteLabel`, `label`, and `icon` to fit your service. An icon is the name of a file in the icons of Node-RED, for example `white-globe.svg`, or the name of an SVG file in the `nodes/icons/` folder of your package. Node-RED finds the icons in the `icons` folder next to the node file. Obey these rules:
 
 - Keep `defaults.aws = { type: "aws3-config", required: true }`. Keep the property names `aws`, `operation`, and `timeout`.
-- Write the operations one time, in the `OPERATIONS` table at the top of the editor script. Each key is an operation name (the same keys as `spec.operations`). Each value is the list of the rows that the operation shows. The table drives three things: the validator of `operation`, the options of the Operation `<select>`, and the show and hide of the rows. The template builds the options in `oneditprepare`, so the `<select>` is empty in the HTML. Add an operation in two places only: `spec.operations` and `OPERATIONS`. The `checkService` runtime test and the e2e test of the Operation options find a mismatch. `node-red-aws-check` does not compare them.
+- Write the operations one time, in the `OPERATIONS` table at the top of the editor script. Each key is an operation name (the same keys as `spec.operations`). Each value is the list of the rows that the operation shows. The table drives three things: the validator of `operation`, the options of the Operation `<select>`, and the show and hide of the rows. The template builds the options in `oneditprepare`, so the `<select>` is empty in the HTML. Add an operation in two places only: `spec.operations` and `OPERATIONS`. The `checkService` unit test and the e2e test of the Operation options find a mismatch. `node-red-aws-check` does not compare them.
 - Use one class for each row, for example `aws3-example-itemId` for the row `itemId`. Keep the script in a function, so that its variables are not global.
 - The saved `operation` stays selected when the dialog opens. If the saved value is not in the table, no option is selected. The validator then shows the error in the open dialog.
 - Make a validator for an option only when the selected operation uses the option. The runtime does the same. A hidden row must not block a deploy.
@@ -259,55 +268,101 @@ What a test gets from the test kit:
 - `waitForDebug` returns the data that the Debug node sent to the editor, decoded: `{ id, z, path, topic, msg, format, ... }`. `msg` depends on the `complete` setting of the Debug node. With `complete: "payload"`, `msg` is the payload alone: an object or an array as a value (`format: "Object"`), and a string, a number, or a boolean as a string (`"hi"`, `"5"`, `"true"`), with `property: "payload"`. With `complete: "true"`, `msg` is the whole message as an object (`msg.payload`, `msg.topic`, `msg.error`), and there is no `property`. Use `complete: "true"` to check more than the payload, for example `msg.error.code`.
 - A Buffer reaches the test through the Debug node as `{ type: "Buffer", data: [...] }` with `complete: "true"` (with `complete: "payload"` it is a hex string and `format: "buffer[n]"`). To check a real Buffer, put a Function node before the Debug node (for example `msg.payload = Buffer.isBuffer(msg.payload)`), or compare `data`.
 - `deploy` replaces the whole flow. A later deploy removes the nodes of the earlier one. Put every node that a test needs in the flow of its deploy.
-- Build the flow after `startLocalStack` returns, because the endpoint is known only then.
+- Build the flow after `before` has started the target, because the endpoint is known only then.
 - Do not use a node type name as a node id when the node has no `x` and `y`. Node-RED takes a node without `x` and `y` for a config node, and a node `{ id: "catch", type: "catch" }` without a position logs "Circular config node dependency detected: catch" and does not start (the deploy itself succeeds). Give each flow node `x` and `y`, and an id that is not a type name.
 
 The runtime tests of the example use the stand-in client, so they need no AWS. A real package adds runtime tests against the AWS service:
 
-- Use LocalStack by default. Use real AWS only when LocalStack does not support the service or the behavior. Use a test account and an IAM user with only the actions of the tests.
+- Use LocalStack for development and CI. Run the same tests against real AWS as a release gate (refer to "Run tests against real AWS").
 - Send a message that fails, and check `msg.error.code`. Test the time limit, a close during a call, and the resource lock.
 - Wait for events. Do not wait for a fixed time.
 
 ### Run tests against LocalStack
 
-`startLocalStack` of the test kit starts a LocalStack container with Docker, waits until the services are available, and gives the endpoint. LocalStack needs the environment variable `LOCALSTACK_AUTH_TOKEN`. Do not print it or write it in a file. Pass it from the environment.
+The test kit selects the target of the runtime tests: LocalStack or real AWS. `selectMode(env)` returns `{ mode, region }`. The mode is `real` when `AWS_TEST_REAL=1` (with `AWS_REGION`, and access keys or `AWS_PROFILE`), `local` when `LOCALSTACK_AUTH_TOKEN` is set, and `none` when neither is set. In CI, `none` throws, so a CI run never skips. `startLocalStack` starts a LocalStack container with Docker, waits until the services are available, and gives the endpoint. Do not print the token or write it in a file. Pass it from the environment.
 
 ```js
 const { test, before, after } = require("node:test");
 const path = require("node:path");
-const { startLocalStack, startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
+const { randomBytes } = require("node:crypto");
+const {
+  selectMode,
+  childEnv,
+  skipReason,
+  startLocalStack,
+  startNodeRed,
+} = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 const root = path.join(__dirname, "../..");
-const TOKEN = process.env.LOCALSTACK_AUTH_TOKEN;
-// No token: skip and show the reason. In CI, a missing token is an error, not a skip.
-if (!TOKEN && process.env.CI) throw new Error("CI needs LOCALSTACK_AUTH_TOKEN");
-const skip = TOKEN ? false : "set LOCALSTACK_AUTH_TOKEN to run the LocalStack tests";
+const { mode, region } = selectMode(process.env); // throws on a bad real request, and on no target in CI
+const prefix = `nrtest-${randomBytes(4).toString("hex")}-`; // one fixed prefix for each run, for the IAM policy
+const skip = skipReason(); // false, or the reason to skip: no target
 
 const stack = new AsyncDisposableStack();
-let ls, nr;
+let endpoint = ""; // "" for real AWS: aws3-config then uses the endpoint of the region
+let nr;
 before(async () => {
-  if (skip) return;
-  ls = await startLocalStack(TOKEN, { services: ["s3"] });
-  stack.defer(ls.stop); // removes the container, also when a test fails
-  // LocalStack accepts any key. The child process never gets the token or the keys of your shell.
-  nr = await startNodeRed({
-    packageDir: root,
-    env: { AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test", AWS_REGION: "us-east-1" },
-  });
+  if (mode === "local") {
+    const ls = await startLocalStack(process.env.LOCALSTACK_AUTH_TOKEN, { services: ["s3"] });
+    stack.defer(ls.stop); // removes the container, also when a test fails
+    endpoint = ls.endpoint;
+  }
+  // Node-RED starts in each mode: the tests that need no AWS (skipReason({ aws: false })) run also in mode none.
+  // The child process never gets the token or the other variables of your shell.
+  nr = await startNodeRed({ packageDir: root, env: childEnv(mode, process.env) });
   stack.defer(nr.stop);
+  if (skip) return;
+  // Make the resources here. Register the delete of each one with stack.defer right after the create: the stack
+  // runs in reverse order, so the deletes run before Node-RED and LocalStack stop, also after a failure.
 });
 after(() => stack.disposeAsync());
 
 test("putObject then getObject", { skip }, async () => {
-  const CONFIG = { id: "cfg", type: "aws3-config", region: "us-east-1", endpoint: ls.endpoint, credMode: "chain" };
+  const CONFIG = { id: "cfg", type: "aws3-config", region, endpoint, credMode: "chain" };
   // ... register the wait for the Debug node, deploy a flow with CONFIG, inject, then await the wait
 });
 ```
 
-- Set `endpoint` of the `aws3-config` node to `ls.endpoint`. The endpoint is `http://127.0.0.1:<port>`. For S3, use this IP address, not `localhost`: with a host name, the SDK puts the bucket in the host name, and LocalStack cannot route the request. Core has no path-style option.
-- Give each resource a name that is unique for the run, for example with `randomBytes(4).toString("hex")`. Delete the resources that your test makes, or let `ls.stop` remove the container.
+- `childEnv(mode, env)` gives the child process the AWS variables only. For `local` and `none`, these are dummy keys (LocalStack accepts any key). For `real`, they are the region and the keys, or `AWS_PROFILE`. It never gives the LocalStack token.
+- `skipReason({ aws = true, localOnly } = {}, env)` is for `{ skip }` of each test. It returns `false`, or the reason to skip. A test that needs no AWS (for example the blackhole test below) uses `skipReason({ aws: false })`: it runs also in mode `none`. A test that cannot run against real AWS uses `skipReason({ localOnly: "<why>" })`.
+- Set `endpoint` of the `aws3-config` node to `ls.endpoint` in mode `local`, and to `""` in mode `real`. The LocalStack endpoint is `http://127.0.0.1:<port>`. For S3, use this IP address, not `localhost`: with a host name, the SDK puts the bucket in the host name, and LocalStack cannot route the request. Core has no path-style option.
+- Give each resource a name with the prefix of the run: `nrtest-<runId>-<name>`. The prefix is fixed, so an IAM policy can limit the test account to it. Make the resource in the region of the target (`region` of `selectMode`). Some services need the region in the create call.
+- Delete each resource that your tests make in `after`, also when a test fails. Register each delete with `stack.defer`. Do not delete in a `finally` of a test: an error of the delete hides the error of the test. LocalStack removes the container, and real AWS keeps the resource.
 - To run one file, run `node --test test/runtime/<file>.test.js` with the token in the environment. Each file starts its own container.
-- To deploy the example flow against LocalStack, read the file, set `endpoint` of its `aws3-config` node to `ls.endpoint`, and deploy it. Do not change the file.
+- To deploy the example flow against the target, read the file, set `endpoint` and `region` of its `aws3-config` node to the values of the target, and deploy it. Do not change the file.
+
+### Run tests against real AWS
+
+LocalStack is not enough before a release. It does not copy all of AWS: IAM, limits, regions, error names, and eventual consistency can differ. A real AWS run finds these gaps.
+
+Gate: a real AWS run must pass before the first release, after each SDK upgrade, and after each new or changed operation. A real AWS run is never part of CI. It creates resources and can cost money. Run it only when the gate needs it.
+
+1. Use a separate test account. Do not use a production account.
+2. Make an IAM policy. Allow only the actions that the tests and the cleanup call, on resources with the test prefix. Replace the placeholders:
+
+   The form of an ARN differs for each service. Some ARNs have no region or account, some use `:` and not `/` before the name, and some resources need two ARNs (for example a container and the items in it). Find the form of each resource in the "Service Authorization Reference" of AWS. This skeleton shows the common form:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["<service>:<ActionCalledByTests>", "<service>:<ActionCalledByCleanup>"],
+         "Resource": "arn:aws:<service>:<region>:<account-id>:<resource-type>/nrtest-*"
+       }
+     ]
+   }
+   ```
+
+   Some actions (for example a list action) do not support a resource limit. Put them in a separate statement with `"Resource": "*"`, and allow only that action.
+
+3. Use short-lived credentials: an SSO profile or an assumed role. Do not use a long-lived access key. For an SSO profile, run `aws sso login --profile <profile>` first: the SDK reads only the cached SSO token. Unset `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the shell: with a profile, `selectMode` refuses them, because keys would replace the profile.
+4. Run the tests: `AWS_TEST_REAL=1 AWS_REGION=<region> AWS_PROFILE=<profile> npm run test:runtime`. Do not set `AWS_ENDPOINT_URL` or `AWS_ENDPOINT_URL_<SERVICE>`: with `AWS_TEST_REAL=1` they are an error. With `CI=true`, `AWS_TEST_REAL=1` is an error too.
+5. Make sure that no resource with the test prefix remains. List the resources in the console or with the AWS CLI. Delete each leftover.
+6. Record the date, the commit, the region, and the result in `CHANGELOG.md` or in the release notes.
+
+Rules for an AI assistant: the developer approves each real AWS run, each time. The assistant never asks for an access key, and never prints or writes one: not in a prompt, a file, or a log. It uses the profile that the developer names. It reports the resources that it created and deleted.
 
 ### Test the time limit and a close with an AWS client
 
@@ -335,7 +390,7 @@ after(async () => {
 });
 ```
 
-Start Node-RED with the dummy keys of the LocalStack example. The test kit removes the AWS keys of your shell. Without keys, the SDK fails with `CredentialsProviderError` before it connects, and the test gets no `TIMEOUT`. A node with `timeout: 1` on this endpoint fails with `TIMEOUT`. For the close test, wait until the server gets the connection (the `connection` event), then deploy a flow without the node. This test needs no LocalStack, so do not skip it.
+Start Node-RED with `childEnv`, as in the LocalStack example. The test kit removes the AWS keys of your shell. Without keys, the SDK fails with `CredentialsProviderError` before it connects, and the test gets no `TIMEOUT`. A node with `timeout: 1` on this endpoint fails with `TIMEOUT`. For the close test, wait until the server gets the connection (the `connection` event), then deploy a flow without the node. This test needs no AWS, so it runs in mode `none` too. It must not get real credentials for a local server, so do not run it in mode `real`: use `{ skip: skipReason({ aws: false, localOnly: "a local server, not AWS" }) }`.
 
 The e2e tests need Chromium one time: `npx playwright install chromium`. They have their own `playwright.config.js`. Look at the screenshots before you claim a visual result.
 
@@ -353,14 +408,15 @@ The kit is the subpath `@pauldeng/node-red-contrib-aws/test-kit`. The tests of t
 - `loadEditorDef(htmlFile, $)`: runs the editor script with a fake `RED` and returns the node definition. `$` is an optional fake jQuery. Use it to test your own validators and `oneditprepare`.
 - `startNodeRed({ packageDir, settings, env, redJs, userDir })`: starts a real Node-RED with a temporary user directory and a free port. It returns helpers, for example `deploy`, `inject`, `waitForDebug`, `waitForStatus`, `api`, and `stop`. Set `packageDir` to the root of your package (the directory of your `package.json`). Your package is not in `node_modules`, so Node-RED loads it with its `nodesDir` setting, with its icons and examples. Node-RED loads `aws3-config` from the core package in your `node_modules`. `startNodeRed` finds `node-red/red.js` in your project (the current directory), not in the core package. Give `redJs` to use another Node-RED. Register `waitForDebug` and `waitForStatus` before you deploy or inject, because they do not replay earlier messages.
 - `startLocalStack(token, { services, timeoutMs, signal })`: starts a LocalStack container on a free port of `127.0.0.1` and waits until each service of `services` (for example `["s3"]`) is available. It returns `{ container, endpoint, stop }`. Call `stop` in `after`: it removes the container. The token goes to Docker in the environment, never in the arguments, and the logs hide it. `LOCALSTACK_IMAGE` is the image name, for `docker pull`. Refer to "Run tests against LocalStack".
-- `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Pass what the child process needs in `env` of `startNodeRed`.
+- `selectMode(env)`, `childEnv(mode, env)`, `skipReason(options, env)`, and `SKIP_MESSAGE`: choose the test target, build the environment of the child process, and skip a test with a reason. Refer to "Run tests against LocalStack".
+- `isolatedEnv(extra)`: the environment of the child process. It is the environment of your shell without the `AWS_*` variables and `LOCALSTACK_AUTH_TOKEN`, with the AWS configuration files and the metadata service turned off. The test of your package does not use credentials of the host. Exception: when `env` has `AWS_PROFILE` (mode `real` with a profile), the child keeps the normal paths of the AWS configuration files, so that it can read the profile. Pass what the child process needs in `env` of `startNodeRed`.
 
 ### The checker
 
 The core package has the command `node-red-aws-check [--release] [package-dir]`. The `check` script runs it. It runs three checks on the package folder:
 
 - The package check: the metadata of `package.json` and the files of the tarball. It fails when the core package is in `dependencies` or not in `peerDependencies`, and when `engines.node` is not `>=24`.
-- The editor contract check: the editor file has a template, a help, `defaults`, unique ids, and no secret in `defaults`. It does not compare the operations or the credentials of the runtime and the editor. `checkService` in a runtime test does that.
+- The editor contract check: the editor file has a template, a help, `defaults`, unique ids, and no secret in `defaults`. It does not compare the operations or the credentials of the runtime and the editor. `checkService` in a unit test does that.
 - The async-style check on `nodes/`, `lib/`, and `test/`: `async` and `await` only, no promise chains, no `new Promise`, `Promise.resolve`, or `Promise.withResolvers`, and no wait for a fixed time. There is no exception for promises: a wait uses an event (`await once(emitter, name)`). Do not wait for a fixed time. The checker accepts a timer only on a line with the comment `// allow-timer: <reason>`, for a deadline. A service package does not need one: `startLocalStack` waits for LocalStack, and the test kit waits for Node-RED.
 
 With `--release`, a private package fails. Use it before you publish.

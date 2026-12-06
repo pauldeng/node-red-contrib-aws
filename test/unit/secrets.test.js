@@ -92,3 +92,24 @@ test("sanitize: the first code wins; a throwing candidate is skipped and later o
   });
   assert.equal(sanitize(agg, "op").code, "FIRST");
 });
+
+test("sanitize: a name, a code, or a request ID that is not a short identifier is dropped", () => {
+  const text = 'bad {"secret": "s3cr3t"}';
+  const err = Object.assign(new Error(text), { code: text, $metadata: { httpStatusCode: "500 x", requestId: text } });
+  err.name = text;
+  const safe = sanitize(err, "op");
+  assert.equal(safe.name, "Error");
+  assert.equal(safe.code, undefined);
+  assert.deepEqual(safe.$metadata, { httpStatusCode: undefined, requestId: undefined });
+  assert.ok(!JSON.stringify({ ...safe, message: safe.message }).includes("s3cr3t"));
+  const ok = Object.assign(new Error(text), { name: "InvalidRequestException", code: "InvalidRequestException" });
+  ok.$metadata = { httpStatusCode: 400, requestId: "req-1" };
+  assert.deepEqual(
+    { name: sanitize(ok, "op").name, code: sanitize(ok, "op").code, meta: sanitize(ok, "op").$metadata },
+    {
+      name: "InvalidRequestException",
+      code: "InvalidRequestException",
+      meta: { httpStatusCode: 400, requestId: "req-1" },
+    },
+  );
+});

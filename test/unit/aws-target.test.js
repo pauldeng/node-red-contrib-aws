@@ -25,7 +25,7 @@ test("mode selection matrix", () => {
     ["keys without opt-in, no token", { ...KEYS, AWS_REGION: "r" }, "none"],
     ["keys without opt-in, token", { ...KEYS, AWS_REGION: "r", ...TOKEN }, "local"],
     ["profile without opt-in", { AWS_PROFILE: "p", AWS_REGION: "r" }, "none"],
-    ["AWS_TEST_REAL other than 1", { AWS_TEST_REAL: "true", ...TOKEN }, "local"],
+    ["AWS_TEST_REAL=0 is off", { AWS_TEST_REAL: "0", ...TOKEN }, "local"],
   ];
   for (const [label, env, mode] of rows) assert.equal(selectMode(env).mode, mode, label);
   assert.equal(selectMode({ AWS_TEST_REAL: "1", ...KEYS, AWS_REGION: "eu-west-1" }).region, "eu-west-1");
@@ -39,9 +39,21 @@ test("AWS_TEST_REAL=1 fails at once and never falls back to local", () => {
   assert.throws(() => selectMode({ AWS_TEST_REAL: "1", AWS_PROFILE: "p" }), /AWS_REGION/);
 });
 
-test("AWS_TEST_REAL=1 rejects AWS_ENDPOINT_URL (the admin clients and the Node-RED child would differ)", () => {
+test("AWS_TEST_REAL=1 rejects endpoint variables (two targets), CI, and keys with a profile", () => {
   const real = { AWS_TEST_REAL: "1", ...KEYS, AWS_REGION: "r" };
   assert.throws(() => selectMode({ ...real, AWS_ENDPOINT_URL: "http://localhost:4566" }), /AWS_ENDPOINT_URL/);
+  assert.throws(() => selectMode({ ...real, AWS_ENDPOINT_URL_S3: "http://localhost:4566" }), /AWS_ENDPOINT_URL_S3/);
+  assert.throws(() => selectMode({ ...real, CI: "true" }), /not allowed in CI/);
+  assert.throws(() => selectMode({ ...real, CI: "1" }), /not allowed in CI/);
+  assert.throws(() => selectMode({ ...real, AWS_TEST_REAL: "true" }), /must be 1/);
+  assert.throws(() => selectMode({ CI: "1" }), /no AWS test target in CI/);
+  const files = { AWS_CONFIG_FILE: "/t/config", AWS_SHARED_CREDENTIALS_FILE: "/t/creds" };
+  assert.deepEqual(childEnv("real", { AWS_REGION: "r", AWS_PROFILE: "p", ...files }), {
+    AWS_REGION: "r",
+    AWS_PROFILE: "p",
+    ...files,
+  });
+  assert.throws(() => selectMode({ ...real, AWS_PROFILE: "p", ...KEYS }), /both access keys and AWS_PROFILE/);
   assert.equal(selectMode(real).mode, "real");
   // The endpoint is how the wrapper hands the shared LocalStack to the test files: allowed outside real mode.
   assert.equal(selectMode({ ...TOKEN, AWS_ENDPOINT_URL: "http://127.0.0.1:1" }).mode, "local");

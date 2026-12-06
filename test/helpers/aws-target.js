@@ -30,9 +30,11 @@ const {
 const {
   startLocalStack: kitStartLocalStack,
   LOCALSTACK_IMAGE: IMAGE,
+  selectMode,
+  childEnv,
+  skipReason,
+  SKIP_MESSAGE,
 } = require("@pauldeng/node-red-contrib-aws/test-kit");
-const SKIP_MESSAGE = "set LOCALSTACK_AUTH_TOKEN or AWS_TEST_REAL=1";
-const LOCAL_REGION = "us-east-1";
 
 // A run id is 8 random lowercase hex chars per startTarget() call, never set from outside, so two runs almost never share resource
 // names. Every resource name is `nrtest-<runId>-<name>`, so the IAM policy `nrtest-*` still matches.
@@ -44,41 +46,6 @@ function validRunId(id) {
 // Pure: does a resource name belong to this run (or, without a run id, to any test run)?
 function matchesPrefix(name, runId) {
   return typeof name === "string" && name.startsWith(runId === undefined ? "nrtest-" : `nrtest-${validRunId(runId)}-`);
-}
-
-// Pure: env in, decision out. Throws on a bad `real` request and on `none` in CI.
-function selectMode(env) {
-  if (env.AWS_TEST_REAL === "1") {
-    // The admin SDK clients read AWS_ENDPOINT_URL, the Node-RED child does not: the two would use different targets.
-    if (env.AWS_ENDPOINT_URL)
-      throw new Error("AWS_TEST_REAL=1 conflicts with AWS_ENDPOINT_URL: unset AWS_ENDPOINT_URL");
-    const keys = Boolean(env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY);
-    if (!keys && !env.AWS_PROFILE) {
-      throw new Error("AWS_TEST_REAL=1 needs AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY or AWS_PROFILE");
-    }
-    if (!env.AWS_REGION) throw new Error("AWS_TEST_REAL=1 needs AWS_REGION");
-    return { mode: "real", region: env.AWS_REGION };
-  }
-  if (env.LOCALSTACK_AUTH_TOKEN) return { mode: "local", region: LOCAL_REGION };
-  if (env.CI === "true") throw new Error(`no AWS test target in CI: ${SKIP_MESSAGE}`);
-  // `none` still gets a region and dummy keys: the tests that need no AWS (blackhole/stub endpoints) run in it.
-  return { mode: "none", region: LOCAL_REGION };
-}
-
-// Pure: the AWS variables the Node-RED child gets. Never the LocalStack token, never the rest of the host env.
-function childEnv(mode, env) {
-  if (mode !== "real") {
-    return { AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test", AWS_REGION: LOCAL_REGION };
-  }
-  const out = { AWS_REGION: env.AWS_REGION };
-  if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
-    out.AWS_ACCESS_KEY_ID = env.AWS_ACCESS_KEY_ID;
-    out.AWS_SECRET_ACCESS_KEY = env.AWS_SECRET_ACCESS_KEY;
-    if (env.AWS_SESSION_TOKEN) out.AWS_SESSION_TOKEN = env.AWS_SESSION_TOKEN;
-  } else {
-    out.AWS_PROFILE = env.AWS_PROFILE; // node-red.js then keeps the normal config file paths
-  }
-  return out;
 }
 
 // Admin SDK clients of the test process. Local: dummy keys + endpoint. Real: default chain (env keys or profile).
@@ -203,7 +170,7 @@ async function sweep({ env = process.env, dryRun = true, log = console.log, maxA
     region = selectMode(env).region;
   } else if (env.AWS_ENDPOINT_URL) {
     endpoint = env.AWS_ENDPOINT_URL;
-    region = env.AWS_REGION ?? LOCAL_REGION;
+    region = env.AWS_REGION ?? "us-east-1";
   } else {
     throw new Error("sweep needs AWS_ENDPOINT_URL (running LocalStack) or AWS_TEST_REAL=1 with credentials and region");
   }
@@ -269,16 +236,6 @@ async function sweep({ env = process.env, dryRun = true, log = console.log, maxA
     `${dryRun ? "found" : "deleted"} ${found} resource(s) ${runId === undefined ? "older than 1 hour" : `of run ${runId}`}`,
   );
   return found;
-}
-
-// For `test(name, { skip: skipReason(...) }, fn)`. The mode is known when the file loads, before any hook runs.
-// `aws: false` marks a test that needs no AWS (blackhole or stub endpoint): it runs in `none`. `localOnly` is the reason
-// a test cannot run against real AWS. Throws in CI with no target, so a CI run never skips silently.
-function skipReason({ aws = true, localOnly } = {}, env = process.env) {
-  const { mode } = selectMode(env);
-  if (localOnly && mode === "real") return `local only: ${localOnly}`;
-  if (aws && mode === "none") return SKIP_MESSAGE;
-  return false;
 }
 
 // Pure: sweep arguments -> options. Lists only, unless --delete. Any other argument is an error, so a typo never

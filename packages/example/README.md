@@ -17,6 +17,18 @@ The example does not call AWS. Its client `lib/example-client.js` is a stand-in 
 - [Agent guide](AGENTS.md): the procedure for an AI assistant that builds a package from this template.
 - [Prompts](PROMPTS.md): prompts to give an AI assistant for each task.
 
+## Tested with AI assistants
+
+We tested this template with more than one AI model. Each model built the same package (Amazon S3) from this folder, in a separate folder. The later runs used the prompts of [PROMPTS](PROMPTS.md):
+
+| Model                    | Tool        | Run                                          |
+| ------------------------ | ----------- | -------------------------------------------- |
+| Claude Haiku             | Claude Code | Two runs                                     |
+| Cursor Composer 2.5 Fast | Cursor CLI  | One prompt                                   |
+| GPT-6.1-terra (high)     | Codex CLI   | One-time mode: no questions to the developer |
+
+Each mistake of a model became a general rule, a pattern, or a check in these documents. The package `packages/s3` of the monorepo started from a Haiku run. A test does not prove that every model makes a correct package. Review the result, and do each gate of the [checklist](CHECKLIST.md).
+
 ## Make a service package in 6 steps
 
 1. **Copy.** Copy this folder to a new, empty repository. The folder becomes the repository root. `.github/workflows/ci.yml` runs only at the root. `.gitignore` keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.
@@ -57,30 +69,30 @@ Replace these identifiers in the text of all files. Do not replace the word `exa
 The search of step 5 includes files that git does not track yet. `-s` hides the error for a folder that your package does not have, for example `lib`. It does not search the documents, so their text "for example" and the template names in this README do not match:
 
 ```
-grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|PutItemCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
+grep -rsnE "aws3-example|aws-example|ExampleClient|example-client|EchoCommand|01-echo-and-get" --exclude-dir=node_modules package.json nodes lib examples test .github
 ```
 
 ## File map
 
-| File                                | Why it exists                                                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `package.json`                      | Name, the core peer, the files list, the Node-RED entry, and the scripts.                                  |
-| `lib/example-client.js`             | The stand-in client. Replace it with `@aws-sdk/client-<service>`.                                          |
-| `nodes/aws3-example.js`             | The runtime. It calls `registerService` with the operations.                                               |
-| `nodes/aws3-example.html`           | The editor part: the `OPERATIONS` table, the fields, the validators, and the help. From the core template. |
-| `examples/01-echo-and-get.json`     | The example flow. The Import menu of Node-RED shows it.                                                    |
-| `test/unit/`                        | Tests of pure logic: the helpers that the node file exports, and validators.                               |
-| `test/runtime/`                     | Tests in a real Node-RED with the test kit of the core package.                                            |
-| `test/e2e/`, `playwright.config.js` | Tests of the editor dialog in Chromium.                                                                    |
-| `.gitignore`                        | Keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.                |
-| `.github/workflows/ci.yml`          | The CI workflow for the copied repository. It runs on `push` and `pull_request` only.                      |
-| `README.md`                         | This file. Rewrite it for the users of your package: install, the restart note, and the operations.        |
-| `GUIDE.md`                          | The API reference and the rules.                                                                           |
-| `CHECKLIST.md`                      | The gates before a release.                                                                                |
-| `SECURITY.md`                       | The security checks. Rewrite it as the security policy of your package.                                    |
-| `AGENTS.md`, `CLAUDE.md`            | The guide for AI assistants. `CLAUDE.md` only loads `AGENTS.md`.                                           |
-| `PROMPTS.md`                        | Prompts for an AI assistant: start a package, add an operation, LocalStack tests, review.                  |
-| `CHANGELOG.md`, `LICENSE`           | The change log and the license.                                                                            |
+| File                                | Why it exists                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `package.json`                      | Name, the core peer, the files list, the Node-RED entry, and the scripts.                                         |
+| `lib/example-client.js`             | The stand-in client. Replace it with `@aws-sdk/client-<service>`.                                                 |
+| `nodes/aws3-example.js`             | The runtime. It calls `registerService` with the operations.                                                      |
+| `nodes/aws3-example.html`           | The editor part: the `OPERATIONS` table, the fields, the validators, and the help. From the core template.        |
+| `examples/01-echo-and-get.json`     | The example flow. The Import menu of Node-RED shows it.                                                           |
+| `test/unit/`                        | Tests of pure logic: the helpers that the node file exports, and validators.                                      |
+| `test/runtime/`                     | Tests in a real Node-RED with the test kit of the core package.                                                   |
+| `test/e2e/`, `playwright.config.js` | Tests of the editor dialog in Chromium.                                                                           |
+| `.gitignore`                        | Keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.                       |
+| `.github/workflows/ci.yml`          | The CI workflow for the copied repository. It runs on `push` and `pull_request` only.                             |
+| `README.md`                         | This file. Rewrite it for the users of your package: install, the restart note, and the operations.               |
+| `GUIDE.md`                          | The API reference and the rules.                                                                                  |
+| `CHECKLIST.md`                      | The gates before a release.                                                                                       |
+| `SECURITY.md`                       | The security checks. Rewrite it as the security policy of your package.                                           |
+| `AGENTS.md`, `CLAUDE.md`            | The guide for AI assistants. `CLAUDE.md` only loads `AGENTS.md`.                                                  |
+| `PROMPTS.md`                        | Prompts for an AI assistant: start a package, add an operation, runtime tests, real AWS run, review, SDK upgrade. |
+| `CHANGELOG.md`, `LICENSE`           | The change log and the license.                                                                                   |
 
 ## Commands
 

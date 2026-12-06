@@ -21,14 +21,17 @@ function validateConfig(config) {
 // quotes a malformed response body, or an endpoint echoes the request). Keep only the safe fields in a new error. Core then classifies it with its own rules (code, name, $metadata) and
 // wraps it. A timeout or close needs no case here: core aborts first and classifies by the abort reason, so the
 // error of the aborted call never wins the race (tested in test/runtime/secrets.test.js).
+// The SDK can take the name and the request ID from the response: keep a string only when it is a short identifier.
+const idOf = (v) => (typeof v === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(v) ? v : undefined);
 function sanitize(err, operation) {
   const safe = new Error(`${operation} failed`);
-  if (typeof err?.name === "string") safe.name = err.name;
+  const name = idOf(err?.name);
+  if (name) safe.name = name;
   const inner = err?.name === "AggregateError" && Array.isArray(err.errors) ? err.errors : [];
   for (let i = -1; i < inner.length; i++) {
     try {
       const code = (i < 0 ? err : inner[i])?.code; // one element at a time: a getter on a later slot is not read
-      if (typeof code === "string" && code !== "") {
+      if (idOf(code)) {
         safe.code = code;
         break;
       }
@@ -38,7 +41,10 @@ function sanitize(err, operation) {
   }
   if (err?.$metadata) {
     const { httpStatusCode, requestId } = err.$metadata;
-    safe.$metadata = { httpStatusCode, requestId };
+    safe.$metadata = {
+      httpStatusCode: Number.isInteger(httpStatusCode) ? httpStatusCode : undefined,
+      requestId: idOf(requestId),
+    };
   }
   return safe;
 }

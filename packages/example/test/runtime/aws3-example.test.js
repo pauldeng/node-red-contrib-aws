@@ -4,7 +4,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { checkService, startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
+const { startNodeRed } = require("@pauldeng/node-red-contrib-aws/test-kit");
 
 const root = path.join(__dirname, "../..");
 // The example flow is deployed next to the test flow, so a broken example fails here.
@@ -116,15 +116,6 @@ const failsWith = async (topic, code) => {
   assert.equal(msg.error.code, code);
   return msg;
 };
-
-test("the editor part and the runtime part agree", () => {
-  const { type, spec } = checkService({
-    nodeFile: path.join(root, "nodes/aws3-example.js"),
-    htmlFile: path.join(root, "nodes/aws3-example.html"),
-  });
-  assert.equal(type, "aws3-example");
-  assert.deepEqual(Object.keys(spec.operations), ["echo", "getItem", "putItem", "listItems"]);
-});
 
 test("echo returns the message without $metadata", async () => {
   const { from, msg } = await run("echo");

@@ -4,9 +4,23 @@
 // with a fake client is for a branch that the service cannot produce.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
+const { checkService } = require("@pauldeng/node-red-contrib-aws/test-kit");
 const { allPagesOf, maxPagesOf, requireStore, listItems } = require("../../nodes/aws3-example");
 
+const root = path.join(__dirname, "../..");
+
 const invalidConfig = { name: "AwsNodeError", code: "INVALID_CONFIG" };
+
+// No Node-RED and no flow: this test passes as soon as the editor part and the runtime part agree.
+test("the editor part and the runtime part agree", () => {
+  const { type, spec } = checkService({
+    nodeFile: path.join(root, "nodes/aws3-example.js"),
+    htmlFile: path.join(root, "nodes/aws3-example.html"),
+  });
+  assert.equal(type, "aws3-example");
+  assert.deepEqual(Object.keys(spec.operations), ["echo", "getItem", "putItem", "listItems"]);
+});
 
 test("allPagesOf: true, false, or absent", () => {
   assert.equal(allPagesOf({}), false);

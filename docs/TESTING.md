@@ -55,7 +55,7 @@ Run the real AWS tests from a developer PC only. Do not run them in CI. They cre
 
 The mode `real` is active only if `AWS_TEST_REAL=1`, the credentials, and `AWS_REGION` are all set. The credentials can be `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` (and an optional `AWS_SESSION_TOKEN`), or `AWS_PROFILE`. If one is missing, the run fails at once. It never switches to LocalStack. Do not set `AWS_ENDPOINT_URL`. Credentials that are only in `~/.aws` do not select the mode.
 
-The tests that need a local endpoint (blackhole or stub endpoints) do not run in `real` mode.
+The tests that need a local endpoint (blackhole or stub endpoints) do not run in `real` mode. The target selection lives in the test kit (`selectMode`, `childEnv`, `skipReason`): `test/helpers/aws-target.js` uses it.
 
 Real AWS differs from LocalStack in some cases. For example, after you delete a secret, AWS can return `InvalidRequestException` for some seconds before `ResourceNotFoundException`. The tests cover these cases.
 
