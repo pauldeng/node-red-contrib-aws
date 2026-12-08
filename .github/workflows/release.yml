@@ -60,7 +60,7 @@ jobs:
             exit 1
           fi
       # Trusted publishing needs npm 11.5.1 or newer.
-      - run: npm install -g npm@11.21.3
+      - run: npm install -g npm@12.2.3
       - run: npm ci
       # The same gates as CI.
       - run: npm run lint

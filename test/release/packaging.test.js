@@ -220,7 +220,7 @@ test("plain npm install of the service installs the core peer; aws3-config is vi
 // A third-party package may pin another SDK version than core. It then gets its own copy of @aws-sdk/core, and its
 // client still works with the credentials of the core config node. 3.972.0 is the last release whose clients pin
 // @aws-sdk/core exactly (to 3.972.0); later ones ask for a caret range that the @aws-sdk/core of core satisfies, so npm
-// keeps one copy. Core pins @aws-sdk/credential-providers 3.1185.0, which needs @aws-sdk/core ^3.981.3.
+// keeps one copy. Core pins @aws-sdk/credential-providers 3.1186.0, which needs @aws-sdk/core ^3.981.3.
 describe("a service package with an older AWS SDK than core", () => {
   const OLDER = "3.972.0";
   let nr, ud, pkg;

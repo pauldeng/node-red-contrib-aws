@@ -48,7 +48,7 @@
     "@pauldeng/node-red-contrib-aws": "^0.1.0"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1185.0"
+    "@aws-sdk/client-s3": "3.1186.0"
   },
   "publishConfig": {
     "access": "public",

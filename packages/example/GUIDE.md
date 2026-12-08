@@ -67,7 +67,7 @@ A different version can cost install size. When the `@aws-sdk/core` range of you
 
 ### When a caret range is acceptable
 
-A caret range, for example `^3.1185.0`, is acceptable only for a package outside this repository that cannot release with each core release. Then the install can have two copies of `@aws-sdk/core`. The packages in this repository use exact pins, with one `@aws-sdk/*` version in all workspaces.
+A caret range, for example `^3.1186.0`, is acceptable only for a package outside this repository that cannot release with each core release. Then the install can have two copies of `@aws-sdk/core`. The packages in this repository use exact pins, with one `@aws-sdk/*` version in all workspaces.
 
 ### Upgrade the SDK
 

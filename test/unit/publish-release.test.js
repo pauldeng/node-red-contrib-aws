@@ -35,6 +35,16 @@ test("decide: new package, new version, existing version, old version", () => {
   assert.equal(m.decide("p", "0.1.0", { versions: [], latest: undefined }), "publish");
 });
 
+// Shapes of the real output of npm 11.19.0 and npm 12.2.3.
+test("first and firstPack read the JSON of npm 11 and npm 12", () => {
+  const view = { versions: ["0.1.0"], "dist-tags": { latest: "0.1.0" } };
+  assert.deepEqual(m.first(JSON.stringify(view)), view); // npm 11
+  assert.deepEqual(m.first(JSON.stringify([view])), view); // npm 12
+  const pack = { name: "@s/p", version: "0.1.0", filename: "s-p-0.1.0.tgz" };
+  assert.deepEqual(m.firstPack(JSON.stringify([pack])), pack); // npm 11
+  assert.deepEqual(m.firstPack(JSON.stringify({ "@s/p": pack })), pack); // npm 12
+});
+
 test("diffFiles lists added, removed, and changed paths", () => {
   const a = new Map([
     ["package/a", "1"],

@@ -45,6 +45,17 @@ export function diffFiles(a, b) {
   return [...new Set([...a.keys(), ...b.keys()])].filter((f) => a.get(f) !== b.get(f)).sort();
 }
 
+// The first entry of npm JSON output. npm 11 gives an object (view) or an array (pack); npm 12 gives an array (view)
+// or an object keyed by package name (pack).
+export function first(json) {
+  const data = JSON.parse(json);
+  return Array.isArray(data) ? data[0] : data;
+}
+export function firstPack(json) {
+  const data = JSON.parse(json);
+  return Array.isArray(data) ? data[0] : Object.values(data)[0];
+}
+
 async function npm(args, cwd = ROOT) {
   return run("npm", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
 }
@@ -53,7 +64,7 @@ async function npm(args, cwd = ROOT) {
 export async function lookup(name) {
   try {
     const { stdout } = await npm(["view", name, "versions", "dist-tags", "--json"]);
-    const data = JSON.parse(stdout);
+    const data = first(stdout);
     return { versions: [data.versions ?? []].flat(), latest: data["dist-tags"]?.latest };
   } catch (err) {
     if (/\bE404\b/.test(`${err.stdout}${err.stderr}`)) return null;
@@ -81,7 +92,7 @@ export async function unpackedFiles(tgz, dir) {
 // `dir` must be new: the registry tarball goes to its own folder, so it cannot replace the local one of the same name.
 export async function differences(tgz, spec, dir) {
   for (const sub of ["download", "local", "registry"]) await mkdir(join(dir, sub), { recursive: true });
-  const [remote] = JSON.parse(
+  const remote = firstPack(
     (await npm(["pack", "--json", "--pack-destination", join(dir, "download"), spec], dir)).stdout,
   );
   return diffFiles(
@@ -101,7 +112,7 @@ async function main(tag, dryRun) {
       if (pkg.version !== version) throw new Error(`packages/${d} has version ${pkg.version}, the tag is ${tag}`);
       const out = join(work, d);
       await mkdir(out);
-      const [packed] = JSON.parse(
+      const packed = firstPack(
         (await npm(["pack", "--json", "--pack-destination", out, "-w", `packages/${d}`])).stdout,
       );
       const tgz = join(out, packed.filename);
