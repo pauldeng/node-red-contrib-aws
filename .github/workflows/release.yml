@@ -90,3 +90,38 @@ jobs:
       # with this commit (a re-run after a partial failure publishes only the missing packages), refuses a
       # version that is not newer than latest, and publishes nothing when a check fails. Provenance is automatic.
       - run: node scripts/publish-release.mjs "$GITHUB_REF_NAME"
+
+  # Attaches the four tarballs, as npm serves them, and their SHA256SUMS to the GitHub Release.
+  # A separate job: only this job can write to the repository, and it runs no project code.
+  # The release is already published, so "immutable releases" must stay off in the repository settings.
+  # A re-run of this job replaces the assets (--clobber).
+  assets:
+    name: Attach the tarballs to the release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # upload release assets
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Download the published tarballs and attach them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir assets && cd assets
+          for name in @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb \
+                      @pauldeng/node-red-contrib-aws-secrets-manager @pauldeng/node-red-contrib-aws-s3; do
+            # A new version can take a short time to appear on the registry: try 5 times.
+            for try in 1 2 3 4 5; do
+              npm pack "$name@$version" && break
+              [ "$try" = 5 ] && exit 1
+              sleep 30
+            done
+          done
+          sha256sum *.tgz > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --clobber --repo "$GITHUB_REPOSITORY" *.tgz SHA256SUMS
