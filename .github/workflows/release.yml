@@ -99,7 +99,7 @@ jobs:
     name: Attach the tarballs to the release
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write # upload release assets
     steps:
@@ -115,11 +115,12 @@ jobs:
           mkdir assets && cd assets
           for name in @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb \
                       @pauldeng/node-red-contrib-aws-secrets-manager @pauldeng/node-red-contrib-aws-s3; do
-            # A new version can take a short time to appear on the registry: try 5 times.
-            for try in 1 2 3 4 5; do
-              npm pack "$name@$version" && break
-              [ "$try" = 5 ] && exit 1
-              sleep 30
+            # npm can serve the tarball of a new version only some minutes after the publish
+            # (about 10 minutes for 0.1.1): try for up to 20 minutes.
+            for try in $(seq 1 20); do
+              npm pack --prefer-online "$name@$version" && break
+              [ "$try" = 20 ] && exit 1
+              sleep 60
             done
           done
           sha256sum *.tgz > SHA256SUMS

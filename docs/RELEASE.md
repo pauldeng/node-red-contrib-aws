@@ -153,6 +153,6 @@ For a later version, use the refresh link on the page of the package in the Flow
 A re-run publishes only the missing packages. Until then, the four packages do not have the same version on the registry.
 
 1. Read the log of the failed run. Fix the cause. Examples: the trusted publisher is not configured or has expired, or the approval timed out.
-2. If only the job "Attach the tarballs to the release" failed, the packages are on npm. Re-run that job. It replaces the assets of the release.
+2. If only the job "Attach the tarballs to the release" failed, the packages are on npm. npm can serve the tarball of a new version only some minutes after the publish, and the job waits up to 20 minutes. Check that `curl -sI <dist.tarball URL>` gives 200, then re-run that job. It replaces the assets of the release.
 3. If the fix needs no code change, re-run the failed job. A re-run uses the same commit and tag. GitHub allows a re-run for 30 days.
 4. If the fix needs a code change, or a version on npm has other files than the commit, do not move the tag. npm never accepts a version again. Publish a new patch version for all four packages with a new release.
