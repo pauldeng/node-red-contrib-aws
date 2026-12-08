@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README, the `package.json` description, and the node help state that this package requires the core package `@pauldeng/node-red-contrib-aws`. The install command installs both packages.
+
 ## 0.1.0 - 2026-12-08
 
 First release. This package has the `aws3-secrets-manager` node.

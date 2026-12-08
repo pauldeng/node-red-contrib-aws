@@ -101,6 +101,7 @@ A runtime test for each item. Do not report one as "remaining": write it, or rep
 ## Docs
 
 - [ ] The README has install, the restart note, the operations, and the error codes. Verify with: read `README.md`
+- [ ] The README (top and install), the `package.json` description, and the node help state that the package requires the core package `@pauldeng/node-red-contrib-aws`. Verify with: read them
 - [ ] `CHANGELOG.md` has the new version. Verify with: read `CHANGELOG.md`
 - [ ] No name of the template remains. Verify with: the search of step 5 of the [README](README.md) finds nothing
 

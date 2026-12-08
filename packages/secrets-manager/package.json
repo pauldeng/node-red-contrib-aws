@@ -1,7 +1,7 @@
 {
   "name": "@pauldeng/node-red-contrib-aws-secrets-manager",
   "version": "0.1.0",
-  "description": "Node-RED node for AWS Secrets Manager (AWS SDK v3), a service package of @pauldeng/node-red-contrib-aws",
+  "description": "Node-RED node for AWS Secrets Manager (AWS SDK v3). Requires the core package @pauldeng/node-red-contrib-aws.",
   "license": "MIT",
   "author": {
     "name": "Paul Deng",

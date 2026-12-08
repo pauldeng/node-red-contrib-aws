@@ -351,6 +351,8 @@
 <script type="text/markdown" data-help-name="aws3-example">
   Runs one Example operation for each message.
 
+  Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
+
   This node is a template. Its client is a stand-in in `lib/example-client.js` that keeps 25 items in memory, so it needs no AWS account and no credentials. A real service package uses an AWS SDK client instead.
 
   ### Inputs

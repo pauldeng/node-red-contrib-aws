@@ -2,17 +2,19 @@
 
 Node-RED node for Amazon S3. It runs one S3 operation for each message, with the AWS configuration node (`aws3-config`) of `@pauldeng/node-red-contrib-aws`.
 
+> **Requires the core package [`@pauldeng/node-red-contrib-aws`](https://www.npmjs.com/package/@pauldeng/node-red-contrib-aws).** This package has only the `aws3-s3` node. The AWS configuration node (`aws3-config`), which holds the region, the endpoint, and the credentials, is in the core package. Install both packages, then restart Node-RED. Without the core package, the node cannot run.
+
 ## Install
 
-Install it in your Node-RED user directory, or from the Palette Manager:
+Install the core package and this package in your Node-RED user directory (for example `~/.node-red`), then restart Node-RED:
 
 ```
-npm install @pauldeng/node-red-contrib-aws-s3
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-s3
 ```
 
-Restart Node-RED after each install and each removal. The configuration node (`aws3-config`) appears in the editor only after the restart.
+With the Palette Manager (Menu, Manage palette, Install), install `@pauldeng/node-red-contrib-aws` first, then `@pauldeng/node-red-contrib-aws-s3`. Then restart Node-RED. If the core package comes only as a dependency of this package, the configuration node is not available until the restart.
 
-Users must install only packages that they trust. A package runs in the Node-RED process with all its rights.
+Install only packages that you trust. A package runs in the Node-RED process with all its rights.
 
 ## Operations
 

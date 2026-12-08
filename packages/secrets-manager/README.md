@@ -2,17 +2,19 @@
 
 This package has the `aws3-secrets-manager` node for Node-RED. The node runs AWS Secrets Manager operations with the AWS SDK for JavaScript v3. It needs Node-RED 5 or newer and Node.js 24 or newer.
 
+> **Requires the core package [`@pauldeng/node-red-contrib-aws`](https://www.npmjs.com/package/@pauldeng/node-red-contrib-aws).** This package has only the `aws3-secrets-manager` node. The AWS configuration node (`aws3-config`), which holds the region, the endpoint, and the credentials, is in the core package. Install both packages, then restart Node-RED. Without the core package, the node cannot run.
+
 > **Warning:** Do not connect a Debug node to a node that reads a secret value. Debug nodes show secret values in the Debug sidebar. If `createSecret` or `putSecretValue` fails, a Catch node receives the original message, with the secret value in `msg.payload`. In the Catch flow, use only `msg.error`.
 
 ## Install
 
-Run this command in your Node-RED user directory:
+Install the core package and this package in your Node-RED user directory (for example `~/.node-red`), then restart Node-RED:
 
 ```
 npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-secrets-manager
 ```
 
-If you use the Palette Manager, install the core package too. Restart Node-RED after each install. The node cannot select a configuration node before the restart.
+With the Palette Manager (Menu, Manage palette, Install), install `@pauldeng/node-red-contrib-aws` first, then `@pauldeng/node-red-contrib-aws-secrets-manager`. Then restart Node-RED. If the core package comes only as a dependency of this package, the configuration node is not available until the restart.
 
 ## Operations
 
