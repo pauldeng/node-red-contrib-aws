@@ -1,6 +1,6 @@
 {
   "name": "@pauldeng/node-red-contrib-aws",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Core of the Node-RED nodes for AWS (SDK v3): the shared aws3-config node and the API for service packages. Install a service package too for the AWS operations.",
   "license": "MIT",
   "author": {
