@@ -69,6 +69,7 @@ Do all of this before the first release. If the environment `release` does not e
 - [ ] Make a branch ruleset for `main`. Require a pull request and the CI checks. Block force pushes and deletion.
 - [ ] Keep the default `GITHUB_TOKEN` permission read-only (Settings, Actions, General).
 - [ ] Keep the repository secret `LOCALSTACK_AUTH_TOKEN`. The release workflow and the CI runtime job need it.
+- [ ] Keep "Immutable releases" off (Settings, General, Releases). The workflow attaches the tarballs after the release is published, and an immutable release refuses that.
 - [ ] Keep Dependabot alerts, Dependabot security updates, secret scanning, and push protection on.
 
 ## 4. First publish of 0.1.0 (Owner, manual)
@@ -98,9 +99,14 @@ npm can configure trusted publishing only for a package that exists. Publish the
 
    If one fails: stop. Find the cause. Check with `npm view <name>@0.1.0` which packages are on npm. Publish only the missing ones, in the same order, from the same tarballs.
 
-7. Log out: `npm logout`. The login stores a token in `~/.npmrc`, and the logout removes it.
+7. If a staged publish made a placeholder version `0.0.0-stage`, deprecate it: `npm deprecate <package>@0.0.0-stage "Placeholder. Use a released version."`. Then log out: `npm logout`. The login stores a token in `~/.npmrc`, and the logout removes it.
 8. Open the npm page of each package. Check the README, the license, the repository link, and the files.
-9. Make the GitHub Release `v0.1.0` on the same commit, with the text of the changelogs (website, or `gh release create v0.1.0 --target <commit> --notes-file <file>`). Approve the run of the workflow Release. It finds the four packages on npm, compares their files with the commit, and publishes nothing. This tests the gates and the compare, not trusted publishing.
+9. Make the GitHub Release `v0.1.0` on the same commit. Best practice for the release:
+   - Notes: the changelog entries of the four packages, how to install, and links to the four npm pages.
+   - Assets: the four tarballs that you published and a `SHA256SUMS` file (`(cd ../release-0.1.0 && sha256sum *.tgz > SHA256SUMS)`, in a subshell, so that you stay in the checkout), so that users can check a download.
+   - `gh release create v0.1.0 --target <commit> --title v0.1.0 --notes-file <notes> --latest ../release-0.1.0/*.tgz ../release-0.1.0/SHA256SUMS`
+
+   Approve the run of the workflow Release. It finds the four packages on npm, compares their files with the commit, and publishes nothing. This tests the gates and the compare, not trusted publishing.
 
 ## 5. Configure trusted publishing (Owner, at the first CI release)
 
@@ -126,9 +132,9 @@ After the first release from CI succeeds:
 2. Update the four CHANGELOG files. Write the date of the release in the headings.
 3. Make a pull request. Merge it after CI passes.
 4. Run the local verification (section 2) on `main`.
-5. Owner: publish a GitHub Release `vX.Y.Z` on the head of `main` (website or `gh release create`). A release that a workflow makes with `GITHUB_TOKEN` does not start the workflow. Check that the workflow Release has a new run.
+5. Owner: publish a GitHub Release `vX.Y.Z` on the head of `main` (website or `gh release create`). Write the changelog entries of the four packages as the notes. Do not attach files: the workflow attaches them. A release that a workflow makes with `GITHUB_TOKEN` does not start the workflow. Check that the workflow Release has a new run.
 6. Owner: approve the `release` environment. The approval comes before the gates of the run. The evidence for the approval is the green CI on `main` and your local verification.
-7. The workflow accepts only a published release (not a prerelease) with a tag `vX.Y.Z` on a commit of `main`. It runs the gates: lint, format check, `node scripts/check-workspaces.mjs --release`, the async-style check, unit tests, `npm audit --omit=dev`, runtime tests, editor tests, and `test:release`. It does not run `test:real`. Then `scripts/publish-release.mjs` packs each package once. It stops before the first publish if a version is not the tag, if a registry request fails, if a version on npm has other files than the commit, or if the new version is not newer than `latest`. Then it publishes core, dynamodb, secrets-manager, and s3. Only one release run is active at a time. The other runs wait.
+7. The workflow accepts only a published release (not a prerelease) with a tag `vX.Y.Z` on a commit of `main`. It runs the gates: lint, format check, `node scripts/check-workspaces.mjs --release`, the async-style check, unit tests, `npm audit --omit=dev`, runtime tests, editor tests, and `test:release`. It does not run `test:real`. Then `scripts/publish-release.mjs` packs each package once. It stops before the first publish if a version is not the tag, if a registry request fails, if a version on npm has other files than the commit, or if the new version is not newer than `latest`. Then it publishes core, dynamodb, secrets-manager, and s3. Then the job "Attach the tarballs to the release" downloads the four tarballs from npm and attaches them and `SHA256SUMS` to the release. Only this job can write to the repository. Only one release run is active at a time. The other runs wait.
 8. Check `npm view <package> version` for the four packages. Check that each npm page shows the provenance.
 
 ## 7. Node-RED Flow Library (Owner)
@@ -147,5 +153,6 @@ For a later version, use the refresh link on the page of the package in the Flow
 A re-run publishes only the missing packages. Until then, the four packages do not have the same version on the registry.
 
 1. Read the log of the failed run. Fix the cause. Examples: the trusted publisher is not configured or has expired, or the approval timed out.
-2. If the fix needs no code change, re-run the failed job. A re-run uses the same commit and tag. GitHub allows a re-run for 30 days.
-3. If the fix needs a code change, or a version on npm has other files than the commit, do not move the tag. npm never accepts a version again. Publish a new patch version for all four packages with a new release.
+2. If only the job "Attach the tarballs to the release" failed, the packages are on npm. Re-run that job. It replaces the assets of the release.
+3. If the fix needs no code change, re-run the failed job. A re-run uses the same commit and tag. GitHub allows a re-run for 30 days.
+4. If the fix needs a code change, or a version on npm has other files than the commit, do not move the tag. npm never accepts a version again. Publish a new patch version for all four packages with a new release.
