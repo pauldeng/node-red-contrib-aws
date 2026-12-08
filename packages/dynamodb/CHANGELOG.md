@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - not yet published
+## 0.1.0 - 2026-12-08
 
 First release. This package has the `aws3-dynamodb` node.
 
