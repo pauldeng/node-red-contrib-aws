@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-08
 
 - The README states that this package adds no node to the palette, lists the available service packages, and shows how to install them with the core package. The `package.json` description and the help of `aws3-config` tell the user to install a service package for the AWS operations.
 - The editor template `templates/service-node.html`: the help of a service node states that it requires the core package.
