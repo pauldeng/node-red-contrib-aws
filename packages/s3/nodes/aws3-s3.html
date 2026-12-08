@@ -372,6 +372,8 @@
 <script type="text/markdown" data-help-name="aws3-s3">
   Runs one Amazon S3 operation for each message.
 
+  Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
+
   ### Inputs
 
   : payload (object) : Input of the operation, with the keys of the S3 API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. The fields Bucket, Key, and Prefix can be set in the node. When a field is set, the message must have the same value or no value for it.

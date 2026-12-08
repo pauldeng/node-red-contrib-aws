@@ -1,7 +1,7 @@
 {
   "name": "@pauldeng/node-red-contrib-aws-s3",
   "version": "0.1.0",
-  "description": "Node-RED node for Amazon S3 (AWS SDK v3): buckets, objects, and paged listings, a service package of @pauldeng/node-red-contrib-aws",
+  "description": "Node-RED node for Amazon S3 (AWS SDK v3): buckets, objects, and paged listings. Requires the core package @pauldeng/node-red-contrib-aws.",
   "license": "MIT",
   "author": {
     "name": "Paul Deng",

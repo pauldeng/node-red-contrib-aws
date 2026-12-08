@@ -307,6 +307,8 @@
 <script type="text/markdown" data-help-name="aws3-example">
   Runs one Example operation for each message.
 
+  Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
+
   ### Inputs
 
   : payload (object) : Input of the operation, with the keys of the AWS API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`.

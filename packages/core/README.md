@@ -2,17 +2,35 @@
 
 This package has the `aws3-config` configuration node for Node-RED. It also has the API for the AWS service packages. It uses the AWS SDK for JavaScript v3. It needs Node-RED 5 or newer and Node.js 24 or newer.
 
-This package has no service node. Install it with a service package, for example `@pauldeng/node-red-contrib-aws-dynamodb`, `@pauldeng/node-red-contrib-aws-secrets-manager`, or `@pauldeng/node-red-contrib-aws-s3`.
+> **Install a service package too.** This package adds no node to the palette. It has only the configuration node (`aws3-config`) and the API for service packages. The AWS operations are in the service packages.
 
 ## Install
 
-Run this command in your Node-RED user directory:
+Install this package and the service packages that you need in your Node-RED user directory (for example `~/.node-red`), then restart Node-RED.
+
+These service packages are available now:
+
+| Service package                                                                                                                  | AWS service         |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| [`@pauldeng/node-red-contrib-aws-dynamodb`](https://www.npmjs.com/package/@pauldeng/node-red-contrib-aws-dynamodb)               | Amazon DynamoDB     |
+| [`@pauldeng/node-red-contrib-aws-secrets-manager`](https://www.npmjs.com/package/@pauldeng/node-red-contrib-aws-secrets-manager) | AWS Secrets Manager |
+| [`@pauldeng/node-red-contrib-aws-s3`](https://www.npmjs.com/package/@pauldeng/node-red-contrib-aws-s3)                           | Amazon S3           |
+
+Install the core package with one service package:
 
 ```
 npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb
 ```
 
-Then restart Node-RED. If you use the Palette Manager, restart Node-RED after each install. The service node cannot select a configuration node before the restart.
+Install the core package with all three service packages:
+
+```
+npm install @pauldeng/node-red-contrib-aws @pauldeng/node-red-contrib-aws-dynamodb @pauldeng/node-red-contrib-aws-secrets-manager @pauldeng/node-red-contrib-aws-s3
+```
+
+For another service package, use its name in the same command.
+
+With the Palette Manager (Menu, Manage palette, Install), install this package first, then the service packages, then restart Node-RED. If the core package comes only as a dependency of a service package, the configuration node is not available until the restart.
 
 ## The aws3-config node
 
