@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "Core of the extensible Node-RED nodes for AWS (SDK v3): the shared aws3-config node and the registerService API for service packages",
   "license": "MIT",
+  "author": {
+    "name": "Paul Deng",
+    "email": "dengpeng.cn@gmail.com"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/pauldeng/node-red-contrib-aws.git",
@@ -56,6 +60,7 @@
     "@aws-sdk/credential-providers": "3.1185.0"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

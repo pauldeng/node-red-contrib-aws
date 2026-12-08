@@ -4,20 +4,19 @@ name: Release
 # workflow run with GitHub OIDC. There is no NPM_TOKEN, no NODE_AUTH_TOKEN
 # secret, and no credential in .npmrc. Do not add a token to get past a failure.
 #
-# The owner must register this repository, the workflow file release.yml, and
-# the environment "release" as trusted publisher of each of the three packages
-# on npmjs.com. This is possible only after the first manual publish of each
-# package. Read docs/RELEASE.md.
+# The owner publishes a GitHub Release vX.Y.Z (website or `gh release create`).
+# A release that a workflow makes with GITHUB_TOKEN does not start this workflow.
+# The environment "release" needs the owner's approval before the job starts,
+# so the approval comes before the gates below. Read docs/RELEASE.md.
 #
-# The three packages have the same version (lockstep). One tag publishes all three.
+# The four packages have the same version (lockstep). One release publishes all four.
 
 on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:
+  release:
+    types: [published]
 
-# One release at a time. A second run waits and does not cancel the first.
-concurrency: { group: release, cancel-in-progress: false }
+# One release at a time. Every queued run waits; a newer one does not replace an older one.
+concurrency: { group: release, cancel-in-progress: false, queue: max }
 
 permissions:
   contents: read
@@ -26,33 +25,40 @@ permissions:
 jobs:
   publish:
     name: Verify and publish
-    # Tags only. A workflow_dispatch run on a branch must never publish.
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     # Add a required reviewer to this environment in the repository settings.
     environment: release
     steps:
+      # The whole history, to check that the release commit is on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      # No package cache in the job that publishes: a poisoned cache must not reach the registry.
+      # No registry-url: it writes an .npmrc with a token placeholder. npm gets its token from OIDC at publish,
+      # and the registry is in publishConfig.registry of each package.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
-          registry-url: "https://registry.npmjs.org"
-      # Only a tag vX.Y.Z (no prerelease) publishes, because npm would publish it under the dist-tag latest.
-      - name: Check the tag and the version of all four packages
+          package-manager-cache: false
+      # Only a stable release vX.Y.Z of a commit on main publishes (npm gives it the dist-tag latest).
+      # This catches mistakes. The tag ruleset of the repository is the control on who can make a tag.
+      # scripts/publish-release.mjs checks the versions of the four packages against the tag.
+      - name: Check the release
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
+          if [ "$PRERELEASE" = "true" ]; then
+            echo "Release $GITHUB_REF_NAME is a prerelease" >&2
+            exit 1
+          fi
           if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Tag $GITHUB_REF_NAME is not of the form vX.Y.Z" >&2
             exit 1
           fi
-          for dir in core dynamodb secrets-manager s3; do
-            version="$(node -p "require('./packages/$dir/package.json').version")"
-            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-              echo "Tag $GITHUB_REF_NAME does not equal v$version of packages/$dir" >&2
-              exit 1
-            fi
-          done
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Commit $GITHUB_SHA of $GITHUB_REF_NAME is not on main" >&2
+            exit 1
+          fi
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install -g npm@11.21.3
       - run: npm ci
@@ -75,17 +81,12 @@ jobs:
         timeout-minutes: 6
         env:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
-      # Core first: the service packages need it as a peer dependency.
-      # A package that is already on the registry is skipped, so a re-run after
-      # a partial failure publishes only the missing packages.
-      - name: Publish
-        run: |
-          for dir in core dynamodb secrets-manager s3; do
-            name="$(node -p "require('./packages/$dir/package.json').name")"
-            version="$(node -p "require('./packages/$dir/package.json').version")"
-            if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
-              echo "$name@$version is already published. Skip."
-              continue
-            fi
-            npm publish --provenance --access public -w "packages/$dir"
-          done
+      # The packed tarballs installed into a Node-RED outside the repository, and a third-party service package.
+      - run: npm run test:release
+        timeout-minutes: 12
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
+      # Core first. The script packs each package once, compares a version that is already on the registry
+      # with this commit (a re-run after a partial failure publishes only the missing packages), refuses a
+      # version that is not newer than latest, and publishes nothing when a check fails. Provenance is automatic.
+      - run: node scripts/publish-release.mjs "$GITHUB_REF_NAME"

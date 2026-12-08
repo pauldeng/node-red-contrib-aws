@@ -48,26 +48,34 @@ const CONTENT = {
       "nodes/aws3-dynamodb.js",
       "nodes/aws3-dynamodb.html",
       "nodes/icons/aws3-dynamodb.svg",
+      "NOTICE.md", // the icon is not MIT: NOTICE.md says so
       "examples/01-put-and-get.json",
       "examples/02-update-item.json",
       "examples/03-query.json",
       "examples/04-scan.json",
     ],
-    allowed: /^(nodes\/aws3-dynamodb\.(js|html)|nodes\/icons\/aws3-dynamodb\.svg|examples\/[\w-]+\.json)$/,
+    allowed: /^(nodes\/aws3-dynamodb\.(js|html)|nodes\/icons\/aws3-dynamodb\.svg|NOTICE\.md|examples\/[\w-]+\.json)$/,
   },
   s3: {
-    required: ["nodes/aws3-s3.js", "nodes/aws3-s3.html", "nodes/icons/aws3-s3.svg", "examples/01-list-buckets.json"],
-    allowed: /^(nodes\/aws3-s3\.(js|html)|nodes\/icons\/aws3-s3\.svg|examples\/[\w-]+\.json)$/,
+    required: [
+      "nodes/aws3-s3.js",
+      "nodes/aws3-s3.html",
+      "nodes/icons/aws3-s3.svg",
+      "NOTICE.md",
+      "examples/01-list-buckets.json",
+    ],
+    allowed: /^(nodes\/aws3-s3\.(js|html)|nodes\/icons\/aws3-s3\.svg|NOTICE\.md|examples\/[\w-]+\.json)$/,
   },
   secrets: {
     required: [
       "nodes/aws3-secrets-manager.js",
       "nodes/aws3-secrets-manager.html",
       "nodes/icons/aws3-secrets-manager.svg",
+      "NOTICE.md", // the icon is not MIT: NOTICE.md says so
       "examples/01-create-and-get-secret.json",
     ],
     allowed:
-      /^(nodes\/aws3-secrets-manager\.(js|html)|nodes\/icons\/aws3-secrets-manager\.svg|examples\/[\w-]+\.json)$/,
+      /^(nodes\/aws3-secrets-manager\.(js|html)|nodes\/icons\/aws3-secrets-manager\.svg|NOTICE\.md|examples\/[\w-]+\.json)$/,
   },
 };
 

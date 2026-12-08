@@ -45,4 +45,4 @@ For this node, the resource value is the Secret field. If Override is off, a mes
 
 [MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)
 
-The node icon (`nodes/icons/`) is the AWS Secrets Manager icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it.
+The node icon (`nodes/icons/`) is the AWS Secrets Manager icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it. Read [NOTICE](NOTICE.md).

@@ -51,4 +51,4 @@ This package is part of the [node-red-contrib-aws](https://github.com/pauldeng/n
 
 MIT. See LICENSE.
 
-The node icon (`nodes/icons/`) is the Amazon S3 icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it.
+The node icon (`nodes/icons/`) is the Amazon S3 icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it. Read [NOTICE](NOTICE.md).

@@ -104,4 +104,4 @@ For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## License
 
-[MIT](LICENSE). The node icons in `packages/*/nodes/icons/` are icons from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns them. The MIT license does not apply to them.
+[MIT](LICENSE). The node icons in `packages/*/nodes/icons/` are icons from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns them. The MIT license does not apply to them. Read [NOTICE](NOTICE.md).

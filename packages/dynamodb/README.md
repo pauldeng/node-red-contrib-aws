@@ -52,4 +52,4 @@ The help text of the node (in the Node-RED editor sidebar) has the input keys, t
 
 [MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)
 
-The node icon (`nodes/icons/`) is the Amazon DynamoDB icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it.
+The node icon (`nodes/icons/`) is the Amazon DynamoDB icon from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/). Amazon Web Services, Inc. owns it. The MIT license does not apply to it. Read [NOTICE](NOTICE.md).
