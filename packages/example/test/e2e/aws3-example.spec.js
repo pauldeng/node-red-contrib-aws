@@ -92,6 +92,26 @@ const rows = async (page, shown) => {
   }
 };
 
+// Every visible row of the dialog shows text or a visible control: an empty row is markup that leaks out of a hidden row.
+const noEmptyRows = async (page) => {
+  const empty = await page
+    .locator(".red-ui-tray")
+    .last()
+    .locator(".form-row:visible")
+    .evaluateAll((all) =>
+      all
+        .filter(
+          (row) =>
+            row.innerText.trim() === "" &&
+            ![...row.querySelectorAll("input, select, textarea, button, ul, .red-ui-typedInput-container")].some((c) =>
+              c.checkVisibility(),
+            ),
+        )
+        .map((row) => row.outerHTML.slice(0, 120)),
+    );
+  expect(empty, "visible rows without text or control").toEqual([]);
+};
+
 test("the Operation select offers exactly the runtime operations", async ({ page }) => {
   const { spec } = checkService({
     nodeFile: path.join(root, "nodes/aws3-example.js"),
@@ -203,10 +223,14 @@ for (const theme of ["light", "dark"]) {
     await openDialog(page, theme);
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /nr-theme-dark/ : /^(?!.*nr-theme-dark)/);
     await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+    await noEmptyRows(page);
     await page.screenshot({ path: path.join(SHOTS, `aws3-example-${theme}.png`) });
     // The dialog has two tabs: General (the operation) and Advanced (message properties, limits, credentials).
     await page.click('a[href="#aws3-example-tab-advanced"]');
     await expect(page.locator(`${P}-timeout`)).toBeVisible();
+    await noEmptyRows(page);
+    // Credentials "From the AWS node": one line names the mode of the selected config node (its label is the region).
+    await expect(page.locator(".aws3-example-uses")).toHaveText("Uses: Default chain of us-east-1");
     await page.screenshot({ path: path.join(SHOTS, `aws3-example-${theme}-advanced.png`) });
   });
 }
