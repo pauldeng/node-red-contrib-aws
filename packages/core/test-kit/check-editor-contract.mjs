@@ -84,6 +84,10 @@ for (const rel of entries) {
     tmplMatch ? P(`${type}: template present`) : F(`${type}: no data-template-name template`);
     const helpRe = new RegExp(`data-help-name=["']${type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`);
     helpRe.test(src) ? P(`${type}: help present`) : F(`${type}: no data-help-name help block`);
+    // Node-RED renders a ": name (type) : text" line as a property list only at column 0.
+    const help = src.match(new RegExp(helpRe.source + "[^>]*>([\\s\\S]*?)<\\/script>"))?.[1] ?? "";
+    if (/^[ \t]+: [^:]+ : /m.test(help))
+      F(`${type}: an indented ": name (type) : text" line in the help renders as text, not as a property list`);
     const secretInDefaults = keys.find((k) => /^(password|secret|token|apiKey|passphrase)$/i.test(k));
     secretInDefaults &&
       (src.includes("allow-secret-default:") ? W : F)(
