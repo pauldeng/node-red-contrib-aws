@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0.
 - `getObject` reads the body into one buffer of the object size. A 100 MiB object used about 200 MiB of memory before. A body that is longer or shorter than its size fails with `AWS_ERROR`.
