@@ -4,10 +4,10 @@ This folder is a complete service package for `@pauldeng/node-red-contrib-aws`. 
 
 The example does not call AWS. Its client `lib/example-client.js` is a stand-in with the shape of an AWS SDK v3 client. The node type is `aws3-example`. It has four operations:
 
-- `echo`: returns the input. The input key `DelayMs` makes the call wait. The wait stops when the signal aborts.
+- `echo`: returns the input `Message`. The input key `DelayMs` makes the call wait. The wait stops when the signal aborts.
 - `getItem`: reads one item. The node property `itemId` fills the input key `ItemId` (the resource lock).
 - `putItem`: writes an item to a store. The store is a destination key: the node property `storeId` fills `StoreId`, it is required, and Override is never allowed for it.
-- `listItems`: with All pages off (the default), reads one page and returns its `NextToken`. With All pages on, reads each page. It fails with `PAGE_LIMIT` after Max pages (1 to 100, default 10).
+- `listItems`: with All pages off (the default), reads one page and returns its `NextToken`. With All pages on, reads each page. If more pages remain after Max pages (1 to 100, default 10), it fails with `PAGE_LIMIT`.
 
 ## Documents
 
@@ -34,7 +34,7 @@ Each mistake of a model became a general rule, a pattern, or a check in these do
 1. **Copy.** Copy this folder to a new, empty repository. The folder becomes the repository root. `.github/workflows/ci.yml` runs only at the root. `.gitignore` keeps `node_modules`, test output, `.env` files, local mise files, and tarballs out of git.
 2. **Rename and install.** Apply the rename map below. Remove `"private": true` from `package.json`. Delete `package-lock.json` (it keeps the old name). Run `npm install`. If the core package is not in the npm registry yet, install it from a tarball first (refer to "Install the core package" in the [guide](GUIDE.md)).
 3. **Replace the client.** Delete `lib/example-client.js` and its unit test `test/unit/example-client.test.js`. Add `@aws-sdk/client-<service>` with the exact version that the guide gives (refer to "SDK version management" in the [guide](GUIDE.md)). Import the client and the command classes from it. Write unit tests for your own helpers.
-4. **Map the operations.** In `nodes/aws3-<service>.js`, write one entry in `operations` for each AWS operation. Use `command` for one SDK call. Use `run` for pages or more calls. Add `fields` for each input key that names a resource. Lock each destination key (refer to "Destination keys" in the [guide](GUIDE.md)). Then write the same keys in the `OPERATIONS` table of `nodes/aws3-<service>.html`, the help text, the example flow, and the tests.
+4. **Map the operations.** In `nodes/aws3-<service>.js`, write one entry in `operations` for each AWS operation. Use `command` for one SDK call. Use `run` for pages or more calls. Add `fields` for each input key that names a resource. Lock each destination key (refer to "Destination keys" in the [guide](GUIDE.md)). Then write the same keys in these places: the `OPERATIONS` table of `nodes/aws3-<service>.html`, the help text, the example flow, and the tests.
 5. **Search for the template names.** Run the search below. It must find nothing.
 6. **Pass the checklist.** Do each gate of the [checklist](CHECKLIST.md). Report each check as passed, failed, or not run.
 

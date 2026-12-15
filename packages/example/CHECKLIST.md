@@ -33,7 +33,7 @@ Do each gate before a release. Each gate has a check. Report each gate as passed
 
 - [ ] A close during a call ends the call with no Catch message. Verify with: a runtime test
 - [ ] A redeploy makes a new node that works. Verify with: a runtime test that deploys twice
-- [ ] The time limit gives `TIMEOUT`. Verify with: a runtime test with a slow call (the example uses `DelayMs`; an AWS client uses a local server that never answers, refer to the guide)
+- [ ] The time limit gives `TIMEOUT`. Verify with: a runtime test with a slow call (the example uses `DelayMs`. An AWS client uses a local server that never answers. Refer to the guide)
 
 ## Resource lock
 
