@@ -190,6 +190,23 @@ test("validators in the open dialog mark region, endpoint, role, retry and profi
   await E.closeDialog(page, { save: false, config: true });
 });
 
+test("an imported External ID that is not valid, without a Role ARN: the field stays editable and the user fixes it", async ({
+  page,
+}) => {
+  await nr.deploy([E.TAB, { ...E.CONFIG, externalId: "a" }, E.service("aws3-dynamodb", "ddb1", { operation: "get" })]);
+  await E.gotoEditor(page, nr);
+  await E.openConfig(page, "aws3-config", "cfg1");
+  await expect(page.locator("#aws3-config-tab-role")).toBeVisible(); // the tab of the error opens
+  await expect(page.locator(`#${P}-roleArn`)).toHaveValue("");
+  for (const name of ["externalId", "sessionName"]) await expect(page.locator(`#${P}-${name}`)).toBeEditable();
+  await expect(page.locator("#aws3-config-tab-role .aws3-config-hint")).toHaveText("Used only with a Role ARN.");
+  await E.hasError(page, `#${P}-externalId`);
+  await E.setField(page, `#${P}-externalId`, "ext-id-01");
+  await E.noError(page, `#${P}-externalId`);
+  await E.closeDialog(page, { config: true });
+  expect(await page.evaluate(() => RED.nodes.node("cfg1").externalId)).toBe("ext-id-01");
+});
+
 test("validators in the open dialog: a saved credMode that is not valid is marked", async ({ page }) => {
   await nr.deploy([
     E.TAB,
@@ -424,7 +441,9 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
       // No keys are stored: the server answers INVALID_CONFIG, and the dialog shows it next to the button.
       await page.locator("#aws3-config-test").click();
-      await expect(page.locator("#aws3-config-test-result")).toContainText("INVALID_CONFIG");
+      await expect(page.locator("#aws3-config-test-result")).toHaveText(
+        "INVALID_CONFIG: access key ID and secret access key are required", // without the prefix "AWS config: "
+      );
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
       await E.assertNoOverflow(page);
       await E.screenshotTabs(page, `aws3-config-${theme}-${vp.name}`);

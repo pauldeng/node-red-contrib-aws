@@ -107,6 +107,43 @@ async function showTab(page, selector) {
   if (pane && !(await page.locator(`#${pane}`).isVisible())) await page.click(`a[href="#${pane}"]`);
   if (pane) await expect(page.locator(`#${pane}`)).toBeVisible();
 }
+// Every visible row of the top tray shows something: text or a visible control. An empty visible row is markup that
+// leaks out of a hidden row. It cannot find paint that stays on screen: assertNoStalePaint does that.
+async function assertNoEmptyRows(page) {
+  const empty = await page
+    .locator(".red-ui-tray")
+    .last()
+    .locator(".form-row:visible")
+    .evaluateAll((rows) =>
+      rows
+        .filter(
+          (row) =>
+            row.innerText.trim() === "" &&
+            ![...row.querySelectorAll("input, select, textarea, button, ul, .red-ui-typedInput-container")].some((c) =>
+              c.checkVisibility(),
+            ),
+        )
+        .map((row) => row.outerHTML.slice(0, 120)),
+    );
+  expect(empty, "visible rows without text or control").toEqual([]);
+}
+// After a tab switch, the strip just left of the tab panes has only the background, as the tray padding further left.
+// Chromium did not repaint the 1 px of icon ink left of a label when it hid a tab, so the icons of the other tab stayed
+// on screen as small marks. The labels clip that side now, so nothing may draw there. The strip runs to the bottom of
+// the tray body, because the hidden pane can be taller than the shown one.
+async function assertNoStalePaint(page) {
+  const box = await page
+    .locator(".red-ui-tray")
+    .last()
+    .evaluate((tray) => {
+      const content = tray.querySelector('[id^="aws3-"][id$="-tabs-content"]').getBoundingClientRect();
+      const body = tray.querySelector(".red-ui-tray-body").getBoundingClientRect();
+      const bottom = Math.min(body.bottom, window.innerHeight);
+      return { x: Math.floor(content.left), y: Math.ceil(content.top), height: Math.floor(bottom - content.top) };
+    });
+  const strip = (x) => page.screenshot({ clip: { x, y: box.y, width: 3, height: box.height } });
+  expect((await strip(box.x - 3)).equals(await strip(box.x - 12)), "only background left of the tab panes").toBe(true);
+}
 // Open each tab of the dialog in the top tray in turn: no overflow, and one screenshot for each tab. The first tab
 // keeps the plain name; the others add the id of the tab (for example "-advanced").
 async function screenshotTabs(page, name) {
@@ -120,6 +157,8 @@ async function screenshotTabs(page, name) {
     await page.click(`a[href="#${pane}"]`);
     await expect(page.locator(`#${pane}`)).toBeVisible();
     await assertNoOverflow(page);
+    await assertNoEmptyRows(page);
+    await assertNoStalePaint(page);
     const suffix = i === 0 ? "" : `-${pane.split("-tab-")[1]}`;
     await page.screenshot({ path: `${SHOTS}/${name}${suffix}.png` });
   }
@@ -254,6 +293,44 @@ async function checkCoreSettings(page, prefix = "node-input") {
   ]);
   await selectOption(page, id("credSource"), "config"); // a hidden profile never blocks
   await noError(page, id("profile"));
+}
+
+// Credentials "From the AWS node": one line names the credential mode of the selected aws3-config node, never its keys.
+// It follows the AWS select and the Credentials select. `type` is the service node type, `cls` its row class prefix.
+async function checkCredentialHint(page, nr, type, cls) {
+  const keys = { accessKeyId: "AKIAHINT", secretAccessKey: "hint-secret" };
+  await nr.deploy([
+    TAB,
+    { ...CONFIG, name: "sandbox" },
+    { ...CONFIG, id: "cfgProfile", name: "ops-config", credMode: "profile", profile: "ops" },
+    { ...CONFIG, id: "cfgKeys", name: "keys-config", credMode: "keys", credentials: keys },
+    service(type, "hint1"),
+  ]);
+  await gotoEditor(page, nr);
+  await openNode(page, "hint1");
+  const hint = page.locator(`.${cls}-uses`);
+  // The AWS select is in General, the line in Advanced.
+  const pick = async (id) => {
+    await selectOption(page, "#node-input-aws", id);
+    await showTab(page, `.${cls}-uses`);
+  };
+  await showTab(page, `.${cls}-uses`);
+  await expect(hint).toHaveText("Uses: Default chain of sandbox");
+  await pick("cfgProfile");
+  await expect(hint).toHaveText("Uses: Named profile ops of ops-config");
+  await pick("cfgKeys");
+  await expect(hint).toHaveText("Uses: Access keys of keys-config");
+  for (const shown of await hint.allInnerTexts()) expect(shown).not.toMatch(/AKIAHINT|hint-secret/);
+  await assertNoOverflow(page);
+  await selectOption(page, "#node-input-credSource", "profile");
+  await expect(hint).toBeHidden();
+  await page.selectOption("#node-input-credSource", "keys");
+  await expect(hint).toBeHidden();
+  await page.selectOption("#node-input-credSource", "config");
+  await expect(hint).toBeVisible();
+  await pick("_ADD_"); // no config node selected
+  await expect(hint).toBeHidden();
+  await closeDialog(page, { save: false });
 }
 
 // Expect each listed row control visible (true) or hidden (false).
@@ -458,6 +535,7 @@ module.exports = {
   screenshotTabs,
   setTyped,
   checkCoreSettings,
+  checkCredentialHint,
   hasError,
   noError,
   nodeState,

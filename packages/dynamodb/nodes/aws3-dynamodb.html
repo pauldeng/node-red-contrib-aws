@@ -161,11 +161,25 @@
         // A saved value that is not allowed (also an array, which .val() would select) shows as invalid.
         if (this.credSource === undefined || this.credSource === null || this.credSource === "") source.val("config");
         else if (["config", "profile", "keys"].indexOf(this.credSource) === -1) source.val(null);
+        var MODES = { chain: "Default chain", profile: "Named profile", keys: "Access keys" };
         function showCredentials() {
           $(".aws3-dynamodb-profile").toggle(source.val() === "profile");
           $(".aws3-dynamodb-keys").toggle(source.val() === "keys");
+          // From the AWS node: name the credential mode of the selected aws3-config node (never its credentials).
+          var config = RED.nodes.node($("#node-input-aws").val());
+          var mode =
+            config &&
+            (config.credMode === undefined || config.credMode === null || config.credMode === ""
+              ? "chain"
+              : config.credMode);
+          var text = typeof mode === "string" && Object.prototype.hasOwnProperty.call(MODES, mode) ? MODES[mode] : "";
+          if (mode === "profile" && typeof config.profile === "string") text += " " + config.profile;
+          $(".aws3-dynamodb-uses")
+            .text(text && "Uses: " + text + " of " + $("#node-input-aws option:selected").text())
+            .toggle(Boolean(text) && source.val() === "config");
         }
         source.on("change", showCredentials);
+        $("#node-input-aws").on("change", showCredentials);
         showCredentials();
         // Node-RED checks a checkbox for any saved value that is not empty, also for the string "false". Only the
         // boolean true is on.
@@ -225,6 +239,17 @@
     #aws3-dynamodb-tabs-content .form-row > span {
       contain: inline-size;
     }
+    /* The label icons draw about 1 px left of their label. Chromium did not repaint that pixel when it hid a tab, so
+       the icons of the other tab stayed on screen as small marks. Clip only the left side: nothing draws there. */
+    #aws3-dynamodb-tabs-content .form-row label {
+      clip-path: inset(-10px -10px -10px 0);
+    }
+    /* One line under the Credentials select, aligned with it. It must not widen the tray. */
+    #aws3-dynamodb-tabs-content .aws3-dynamodb-uses {
+      margin: 4px 0 0 124px;
+      color: var(--red-ui-secondary-text-color);
+      contain: inline-size;
+    }
   </style>
   <div class="form-row">
     <ul id="aws3-dynamodb-tabs"></ul>
@@ -247,11 +272,11 @@
         <label for="node-input-allPages"><i class="fa fa-files-o"></i> All pages</label>
         <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
           <input type="checkbox" id="node-input-allPages" style="width: auto; margin: 3px 0 0" />
-          <span>Read every page. Refer to the help for memory use.</span>
+          <span>Read every page, not only the first.</span>
         </span>
       </div>
       <div class="form-row aws3-dynamodb-maxpages">
-        <label for="node-input-maxPages"><i class="fa fa-list-ol"></i> Max pages</label>
+        <label for="node-input-maxPages"><i class="fa fa-step-forward"></i> Max pages</label>
         <input
           type="number"
           id="node-input-maxPages"
@@ -283,6 +308,11 @@
       <div class="form-row">
         <label for="node-input-outProp"><i class="fa fa-sign-out"></i> Write to</label>
         <input type="text" id="node-input-outProp" style="width: 70%" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
+        <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
+        seconds (1–900)
       </div>
       <div class="form-row">
         <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> Concurrency</label>
@@ -317,6 +347,7 @@
           <option value="profile">Named profile (~/.aws)</option>
           <option value="keys">Access keys (stored in Node-RED)</option>
         </select>
+        <div class="aws3-dynamodb-uses"></div>
       </div>
       <div class="form-row aws3-dynamodb-profile">
         <label for="node-input-profile"><i class="fa fa-id-card"></i> Profile</label>
@@ -333,11 +364,6 @@
       <div class="form-row aws3-dynamodb-keys">
         <label for="node-input-sessionToken"><i class="fa fa-lock"></i> Session token</label>
         <input type="password" id="node-input-sessionToken" autocomplete="new-password" placeholder="optional" />
-      </div>
-      <div class="form-row">
-        <label for="node-input-timeout"><i class="fa fa-clock-o"></i> Timeout</label>
-        <input type="number" id="node-input-timeout" min="1" max="900" step="1" placeholder="30" style="width: 80px" />
-        seconds (1–900)
       </div>
     </div>
   </div>

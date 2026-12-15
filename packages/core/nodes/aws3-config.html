@@ -157,6 +157,8 @@
             };
           }
           const button = $(this).prop("disabled", true);
+          // The result shows next to the button of this dialog: the prefix of the runtime message adds nothing here.
+          const shown = (r) => `${r.code}: ${String(r.message).replace(/^AWS config: /, "")}`;
           const done = (ok, text) => {
             button.prop("disabled", false);
             result.addClass(ok ? "aws3-config-ok" : "aws3-config-fail").text(text);
@@ -170,10 +172,10 @@
             data: JSON.stringify(body),
             dataType: "json",
             timeout: 15000,
-            success: (r) => done(r.ok, r.ok ? `Connected. Account ${r.account}, ${r.arn}` : `${r.code}: ${r.message}`),
+            success: (r) => done(r.ok, r.ok ? `Connected. Account ${r.account}, ${r.arn}` : shown(r)),
             error: (xhr) => {
               const r = xhr.responseJSON;
-              done(false, r?.code ? `${r.code}: ${r.message}` : `The request failed (HTTP ${xhr.status}).`);
+              done(false, r?.code ? shown(r) : `The request failed (HTTP ${xhr.status}).`);
             },
           });
         });
@@ -216,6 +218,17 @@
     }
     .aws3-config-form .form-row .aws3-config-fit select {
       width: 100%;
+    }
+    /* The label icons draw about 1 px left of their label. Chromium did not repaint that pixel when it hid a tab, so
+       the icons of the other tab stayed on screen as small marks. Clip only the left side: nothing draws there. */
+    #aws3-config-tabs-content .form-row label {
+      clip-path: inset(-10px -10px -10px 0);
+    }
+    /* One line under a field, aligned with it. It must not widen the tray. */
+    .aws3-config-form .aws3-config-hint {
+      margin: 4px 0 0 129px;
+      color: var(--red-ui-secondary-text-color);
+      contain: inline-size;
     }
   </style>
   <div class="aws3-config-form">
@@ -274,8 +287,9 @@
           <input type="text" id="node-config-input-externalId" autocomplete="off" placeholder="optional" />
         </div>
         <div class="form-row">
-          <label for="node-config-input-sessionName"><i class="fa fa-tag"></i> Session name</label>
+          <label for="node-config-input-sessionName"><i class="fa fa-id-badge"></i> Session name</label>
           <input type="text" id="node-config-input-sessionName" placeholder="optional" />
+          <div class="aws3-config-hint">Used only with a Role ARN.</div>
         </div>
       </div>
       <div id="aws3-config-tab-advanced" style="display: none">

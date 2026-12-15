@@ -401,3 +401,9 @@ for (const [name, props] of [
     await E.noError(page, `#${P}-operation`);
   });
 }
+
+test("Credentials From the AWS node: one line names the credential mode of the selected config node", async ({
+  page,
+}) => {
+  await E.checkCredentialHint(page, nr, "aws3-dynamodb", "aws3-dynamodb");
+});
