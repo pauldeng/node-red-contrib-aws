@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0.
 - The dialog: the same All pages and Max pages rows as S3, Timeout after Write to, and the hint "Uses: ..." for the credentials of the AWS node.

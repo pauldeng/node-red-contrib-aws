@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0. The SDK keeps cached credentials when a refresh fails. Its warning, for example "Credential refresh failed: ...", now goes to the Node-RED log of the `aws3-config` node. The text comes from the SDK and can contain an endpoint host, an account ID, or an ARN.
 - The `aws3-config` dialog: the Test connection result does not repeat "AWS config:". Below External ID and Session name, the hint "Used only with a Role ARN." shows.
