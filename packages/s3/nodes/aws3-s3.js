@@ -44,6 +44,23 @@ const maxSizeOf = (config) =>
     def: MAX_SIZE_DEFAULT,
   });
 
+// Reads the body into one Buffer of its size: peak memory is the object size, not twice it (transformToByteArray
+// keeps the chunks and their join). A body that is longer or shorter than ContentLength is AWS_ERROR.
+async function readBody(stream, size) {
+  const out = Buffer.allocUnsafe(size); // every byte is written before it is returned
+  let offset = 0;
+  for await (const chunk of stream) {
+    if (offset + chunk.length > size) {
+      stream.destroy();
+      throw new AwsNodeError("AWS_ERROR", "The object body is longer than its size");
+    }
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  if (offset !== size) throw new AwsNodeError("AWS_ERROR", "The object body is shorter than its size");
+  return out;
+}
+
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-s3",
@@ -75,7 +92,7 @@ module.exports = function (RED) {
             Body.destroy(); // close the connection without reading the body
             throw new AwsNodeError("TOO_LARGE", `The object is larger than Max size (${maxSize} bytes)`);
           }
-          return normalize({ ...rest, Body: await Body.transformToByteArray() });
+          return normalize({ ...rest, Body: await readBody(Body, rest.ContentLength) });
         },
       },
       deleteObject: {
@@ -114,3 +131,4 @@ module.exports = function (RED) {
     },
   });
 };
+module.exports.readBody = readBody; // for the unit test
