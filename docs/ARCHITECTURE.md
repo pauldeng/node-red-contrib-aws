@@ -165,6 +165,7 @@ The configuration node owns the SDK clients until it closes:
 - It creates a raw client for each client class on first use. It keeps one wrapped client for each node type. Two node types with different `wrapClient` functions on one client class never get the same client.
 - It writes a debug line when it creates or destroys a client. The line has the class name only.
 - A service node with its own credentials gets its own clients (refer to "Per-node credentials"). They have the same lifecycle rules as the shared clients.
+- Each credential provider gets a logger (the provider gives it to its AssumeRole client). The service clients get no logger: a logger makes the SDK log middleware filter each request and response. The `warn` of the logger goes to `node.warn` of the `aws3-config` node (`RED.log.warn` for a Test connection of a node that is not deployed). Its `debug`, `info`, and `error` do nothing. The warning text comes from the SDK and can contain an endpoint host, an account ID, or an ARN (owner decision 2026-12-15).
 - When it closes, it sets a `closing` flag, calls `destroy()` on each raw client (shared and per node), and clears the caches. A failed `destroy()` logs a warning, and the other clients still close. A `client()` call after this point throws `NO_CONFIG`.
 
 A redeploy of the configuration node makes new clients. The service nodes cancel their own in-flight messages when they close.

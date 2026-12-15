@@ -708,6 +708,65 @@ test(
   },
 );
 
+// Fake: a stub STS that gives credentials which expire in 30 s, then fails. LocalStack cannot fail a refresh on demand.
+test(
+  "an SDK credential refresh failure is a warning of the config node in the Node-RED log, and the message still runs",
+  { skip: skipReason({ aws: false }) },
+  async () => {
+    let assumed = 0;
+    const url = await serve(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      if (!body.includes("Action=AssumeRole")) return res.writeHead(200, ddbJson).end("{}");
+      if (assumed++ > 0)
+        return res
+          .writeHead(500, xml)
+          .end(
+            stsDenied
+              .replace("InvalidClientTokenId", "InternalFailure")
+              .replace("SDK-TEXT-MUST-NOT-APPEAR", "stub refresh down"),
+          );
+      const expiration = new Date(Date.now() + 30_000).toISOString(); // inside the SDK 60 s mandatory refresh window
+      res
+        .writeHead(200, xml)
+        .end(
+          '<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult><Credentials>' +
+            `<AccessKeyId>ASIASTUBKEY</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken><Expiration>${expiration}</Expiration>` +
+            "</Credentials><AssumedRoleUser><Arn>arn:aws:sts::000000000000:assumed-role/r/s</Arn><AssumedRoleId>AROA:s</AssumedRoleId></AssumedRoleUser>" +
+            "</AssumeRoleResult></AssumeRoleResponse>",
+        );
+    });
+    const p = "refr";
+    const roleArn = "arn:aws:iam::000000000000:role/nr-test-role";
+    const cfg = {
+      id: `${p}cfg`,
+      type: "aws3-config",
+      name: "refresh",
+      region: "us-east-1",
+      endpoint: url,
+      ...keysNode,
+      roleArn,
+      maxAttempts: "1",
+    };
+    const flows = [...probeFlow(p, { aws: cfg.id }), cfg];
+    flows.push({ id: `${p}ok`, type: "debug", z: `${p}tab`, active: true, complete: "true", wires: [] });
+    flows.find((n) => n.id === `${p}svc`).wires = [[`${p}ok`]];
+    await nr.deploy(flows);
+    for (const n of [1, 2]) {
+      const seen = nr.waitForDebug((d) => d.id === `${p}ok`);
+      await nr.inject(`${p}inj`);
+      await seen; // the second message runs with the cached credentials
+      // The SDK text as is (owner decision 2026-12-15), under the name of the config node.
+      if (n === 2) {
+        await nr.waitForLog(
+          /\[warn\] \[aws3-config:refresh\] Credential refresh failed: stub refresh down\. The SDK will continue using cached credentials\./,
+        );
+      }
+    }
+    assert.equal(assumed, 2);
+  },
+);
+
 test(
   "test connection: one test for each config id runs at a time (BUSY), and the id is free afterwards",
   { skip: skipReason({ aws: false }) },
