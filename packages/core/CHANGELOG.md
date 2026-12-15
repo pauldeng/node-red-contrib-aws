@@ -3,7 +3,7 @@
 ## Unreleased
 
 - AWS SDK 3.1190.0. The SDK keeps cached credentials when a refresh fails. Its warning, for example "Credential refresh failed: ...", now goes to the Node-RED log of the `aws3-config` node. The text comes from the SDK and can contain an endpoint host, an account ID, or an ARN.
-- The `aws3-config` dialog: the Test connection result does not repeat "AWS config:". External ID and Session name have the hint "Used only with a Role ARN."
+- The `aws3-config` dialog: the Test connection result does not repeat "AWS config:". Below External ID and Session name, the hint "Used only with a Role ARN." shows.
 - The help of `aws3-config` explains the retry mode, Max attempts, the role fields, the endpoint, named profiles, and `${NAME}` fields, with examples and links. The property lists of the help show correctly again.
 - The editor template `templates/service-node.html`: the Credentials hint "Uses: ...", Timeout after Write to, and the new help sections.
 - `node-red-aws-check` fails on an indented help property line, because Node-RED then shows it as text.
