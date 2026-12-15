@@ -51,19 +51,19 @@ The button Test connection in the `aws3-config` dialog shows `code: message`. Th
 
 Test connection does not work for a configuration node that is in a subflow. The deployed node has a different id, so `${NAME}` values and stored secrets do not resolve.
 
-| Code                                                         | Cause and action                                                                                                                                                                          |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_CONFIG`                                             | A dialog value is not valid, or a `${NAME}` variable is empty or not set. The message names the field. If a field has `${NAME}` and the node is new, deploy the configuration node first. |
-| `InvalidClientTokenId`                                       | AWS does not know the access key ID. Correct the key.                                                                                                                                     |
-| `SignatureDoesNotMatch`                                      | The secret key does not match the access key ID. Enter the secret key again.                                                                                                              |
-| `ExpiredToken`                                               | The session token has expired. Enter a new token.                                                                                                                                         |
-| `AccessDenied`                                               | AWS denied the request. For a role, check the trust policy, the External ID, and the permission of the base credentials.                                                                  |
-| `CredentialsProviderError`                                   | The mode has no credentials. Check the environment, the profile, or the role of the host.                                                                                                 |
-| `ECONNREFUSED`, `ENOTFOUND`                                  | The endpoint is not reachable. Check the endpoint. The test uses the endpoint for STS too.                                                                                                |
-| `TIMEOUT`                                                    | The test did not finish in 10 seconds.                                                                                                                                                    |
-| `BUSY`                                                       | A test of the same configuration is running, or 4 tests are running. Wait for one to finish.                                                                                              |
-| `AWS_ERROR`                                                  | Another failure. Read the log of Node-RED with the debug level.                                                                                                                           |
-| `BAD_ORIGIN`, `BAD_CONTENT_TYPE`, `TOO_LARGE`, `BAD_REQUEST` | The server rejected the request. A reverse proxy must keep the `Host` header. If it changes the header, you get `BAD_ORIGIN`.                                                             |
+| Code                                                         | Cause and action                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `INVALID_CONFIG`                                             | A dialog value is not valid, or a `${NAME}` variable is empty or not set. The message names the field. If a field has `${NAME}` and the node is new, deploy the configuration node first.                                                                                            |
+| `InvalidClientTokenId`                                       | AWS does not know the access key ID. Correct the key.                                                                                                                                                                                                                                |
+| `SignatureDoesNotMatch`                                      | The secret key does not match the access key ID. Enter the secret key again.                                                                                                                                                                                                         |
+| `ExpiredToken`                                               | The session token has expired. For access keys, or keys in environment variables, enter a new token. If the log of Node-RED has "Credential refresh failed", the AWS SDK could not get new credentials for a role, a profile, or the default chain: see "Credential refresh failed". |
+| `AccessDenied`                                               | AWS denied the request. For a role, check the trust policy, the External ID, and the permission of the base credentials.                                                                                                                                                             |
+| `CredentialsProviderError`                                   | The mode has no credentials. Check the environment, the profile, or the role of the host.                                                                                                                                                                                            |
+| `ECONNREFUSED`, `ENOTFOUND`                                  | The endpoint is not reachable. Check the endpoint. The test uses the endpoint for STS too.                                                                                                                                                                                           |
+| `TIMEOUT`                                                    | The test did not finish in 10 seconds.                                                                                                                                                                                                                                               |
+| `BUSY`                                                       | A test of the same configuration is running, or 4 tests are running. Wait for one to finish.                                                                                                                                                                                         |
+| `AWS_ERROR`                                                  | Another failure. Read the log of Node-RED with the debug level.                                                                                                                                                                                                                      |
+| `BAD_ORIGIN`, `BAD_CONTENT_TYPE`, `TOO_LARGE`, `BAD_REQUEST` | The server rejected the request. A reverse proxy must keep the `Host` header. If it changes the header, you get `BAD_ORIGIN`.                                                                                                                                                        |
 
 If the message of the browser is "The request failed (HTTP 401)", you are not logged in, or your user has no `flows.write` permission.
 
@@ -259,3 +259,21 @@ A red ring shows the code of the last failure. The status changes only when the 
 
 - **A start error** (`NO_CONFIG` or `INVALID_CONFIG`): every message fails with the same error. The status remains until you correct the configuration and deploy the flow.
 - **An error during an operation:** the status clears after the next message that succeeds. If no message comes, the status remains. Send a message after you correct the cause.
+
+## Credential refresh failed
+
+A warning in the Node-RED log, from an `aws3-config` node:
+
+```
+[warn] [aws3-config:sandbox] Credential refresh failed: connect ECONNREFUSED 10.20.0.5:4566. The SDK will continue using cached credentials. A refresh of these credentials will be attempted again after 300 seconds.
+```
+
+The node uses a role, a named profile, or the default chain. These credentials expire, and the AWS SDK gets new credentials before they expire. The SDK could not get new credentials. It continues to use the old credentials and tries again later. If the old credentials expire, the AWS calls fail with `ExpiredToken`.
+
+1. Read the reason after "Credential refresh failed:". It is the text of the AWS SDK.
+2. Make sure that Node-RED can reach the STS endpoint, or the endpoint of the configuration node.
+3. For a role, make sure that the base credentials can still assume the role.
+4. For a profile with SSO, log in again with `aws sso login`.
+5. Click Test connection in the configuration node.
+
+The warning text comes from the AWS SDK. It can contain the endpoint host, an account ID, or an ARN.

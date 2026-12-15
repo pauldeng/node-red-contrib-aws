@@ -13,9 +13,10 @@ module.exports = function (RED) {
     const own = new Map(); // service node id -> slot, for a node with its own credentials
     let resolved, settings;
     let closing = false;
+    const warn = (text) => this.warn(text);
     try {
       resolved = resolveSettings(config, this.credentials);
-      settings = clientConfig(resolved);
+      settings = clientConfig(resolved, warn);
     } catch (err) {
       this.configError = err; // latched: service nodes read it at startup, client() throws it
     }
@@ -33,7 +34,7 @@ module.exports = function (RED) {
       const key = spec.wrapClient ? spec.type : spec.client;
       if (!raw.has(key)) {
         const clientSettings = mine
-          ? clientConfig({ ...resolved, profile: mine.profile, credentials: mine.credentials })
+          ? clientConfig({ ...resolved, profile: mine.profile, credentials: mine.credentials }, warn)
           : settings;
         raw.set(key, new spec.client(clientSettings));
         this.debug(`AWS client created: ${spec.client.name}`);

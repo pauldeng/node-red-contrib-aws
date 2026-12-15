@@ -47,7 +47,7 @@
   },
   "devDependencies": {
     "@pauldeng/node-red-contrib-aws": "0.1.1",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "node-red": "5.0.10"
   }
 }

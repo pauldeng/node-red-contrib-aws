@@ -167,7 +167,9 @@ module.exports = function registerTestRoute(RED) {
     const stopWaiting = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      client = new STSClient(clientConfig(settings));
+      // An SDK warning goes to the log of the deployed config node, else to the Node-RED log.
+      const warn = deployed ? (text) => deployed.warn(text) : (text) => RED.log.warn(`[aws3-config] ${text}`);
+      client = new STSClient(clientConfig(settings, warn));
       const aborted = whenAborted(controller.signal, stopWaiting.signal); // armed just before the race observes it
       // The work settles into a value, so a late failure after the timeout is not an unhandled rejection.
       const work = (async () => {
