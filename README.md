@@ -65,7 +65,7 @@ Each service node has these settings in addition to its operation fields:
 
 - **Read from, Write to:** The `msg` properties for the input and the result. The default is `payload` for both. The node reads and writes only plain objects and arrays, not getters, setters, or class instances. A message that does not fit fails with `INVALID_INPUT`.
 - **Concurrency, Queue limit:** The node runs up to 10 messages at the same time (1 to 1000). More messages wait in a queue of up to 1000 messages (0 to 100000). The output order can differ from the input order. If the queue is full, the message fails with `QUEUE_FULL`.
-- **Override:** By default, a node that has a resource value (for example Table or Secret) rejects a message that names another resource. The message fails with `INVALID_INPUT`. Turn on Override to let the message win.
+- **Override:** By default, a node that has a resource value (for example Table or Secret) rejects a message that names another resource. The message fails with `INVALID_INPUT`. Turn on Override to let the message win. S3 has no Override: the bucket is where the request goes.
 - **Credentials:** The default is `From the AWS node`. You can give the node a named profile or access keys. The region, the endpoint, the retry settings, and the role still come from the `aws3-config` node.
 - **Timeout:** The time limit for one message, in seconds (1 to 900, default 30). It starts when the message leaves the queue.
 
@@ -82,11 +82,11 @@ If a message fails, the node calls `done(err)`. A Catch node receives the error 
 | `INVALID_INPUT`   | The input is not a plain object, the message has another resource (Override is off), or the node cannot write the result. |
 | `QUEUE_FULL`      | The queue has the number of messages of Queue limit.                                                                      |
 | `TIMEOUT`         | The operation was not complete before the time limit.                                                                     |
-| `PAGE_LIMIT`      | A DynamoDB query or scan has more pages than Max pages.                                                                   |
+| `PAGE_LIMIT`      | A DynamoDB query or scan, or an S3 `listObjectsV2`, has more pages than Max pages.                                        |
 | `PARSE_ERROR`     | With Output `value` and Parse JSON on, the secret is binary or not valid JSON.                                            |
 | AWS error name    | AWS rejected the request, for example `ResourceNotFoundException`.                                                        |
 | System error code | A network error occurred, for example `ECONNREFUSED`.                                                                     |
-| `AWS_ERROR`       | Any other failure without a code.                                                                                         |
+| `AWS_ERROR`       | Any other failure without a code, or an S3 object body that is longer or shorter than its size.                           |
 
 For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 

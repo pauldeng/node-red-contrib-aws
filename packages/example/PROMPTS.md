@@ -60,7 +60,7 @@ Change these places, and only these: spec.operations in nodes/aws3-<service>.js,
 the help in nodes/aws3-<service>.html, the example flow if it helps a user, and the tests (runtime against
 LocalStack, e2e for the new rows). Add the change to CHANGELOG.md.
 Then run npm run check, npm test, npm run test:coverage, and npm run test:e2e. Report each result.
-A new or changed operation needs a real AWS run before the next release (prompt 5). Tell me; do not run it yourself.
+A new or changed operation needs a real AWS run before the next release (prompt 5). Tell me. Do not run it yourself.
 ```
 
 ## 3. Write the runtime tests
@@ -85,7 +85,7 @@ with `env -u LOCALSTACK_AUTH_TOKEN AWS_TEST_REAL=0 CI=` to show that they skip w
 Review this service package against CHECKLIST.md and SECURITY.md. Do not change files.
 For each gate, run its "Verify with" check, or read the file that it names. Report each gate as passed, failed, or
 not run, with the evidence (the command output or the file and line). Also check:
-- No promise chains, new Promise, Promise.resolve, or Promise.withResolvers; no fixed waits in the tests.
+- No promise chains, new Promise, Promise.resolve, or Promise.withResolvers. No fixed waits in the tests.
 - Each SDK call in run gets { abortSignal: signal }.
 - No secret, endpoint, or response text in a log, a status, or msg.error.
 - devDependencies has the core version from the registry, not a file: path.
@@ -112,6 +112,6 @@ Never ask for, print, or write an access key. Do not put the environment in the 
 ```
 Core moved to a new AWS SDK version. Upgrade @aws-sdk/client-<service> to the same exact version.
 Follow GUIDE.md "Upgrade the SDK" step by step. Show the output of npm ls @aws-sdk/core --all --parseable (one path).
-Run every command of AGENTS.md "Verify", including the LocalStack tests. A real AWS run is also required after an SDK upgrade: use prompt 5. Add the change to CHANGELOG.md.
+Run every command of AGENTS.md "Verify". Include the LocalStack tests. A real AWS run is also required after an SDK upgrade: use prompt 5. Add the change to CHANGELOG.md.
 Report each result. Do not publish.
 ```

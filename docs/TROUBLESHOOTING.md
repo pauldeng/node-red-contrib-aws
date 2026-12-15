@@ -87,7 +87,7 @@ If a flow worked before you updated, the lock can be the cause. Before the lock,
 
 ### QUEUE_FULL
 
-**Meaning:** The node has `Concurrency` messages in progress, and the queue has `Queue limit` messages. The node did not start this message. The node shows the code in a red ring. It writes one warning in the log when the queue becomes full, and one when it is empty again.
+**Meaning:** The node has `Concurrency` messages in progress, and the queue has `Queue limit` messages. The node did not start this message. The node shows the code in a red ring. If Queue limit is more than 0, it writes one warning in the log when the queue becomes full, and one when it is empty again.
 
 **Typical causes:**
 
@@ -137,7 +137,7 @@ Use All pages only for results that fit in memory.
 
 ### TOO_LARGE
 
-**Meaning:** An S3 `getObject` message found an object that is larger than Max size. The node reads the whole object into memory, so it does not read this object.
+**Meaning:** An S3 `getObject` message found an object that is larger than Max size, or a response without a size (`ContentLength`). The node reads the whole object into memory, so it does not read this object.
 
 **Action:**
 
@@ -194,7 +194,7 @@ If the credentials are not available, the SDK can fail before the request. The c
 
 ### AWS_ERROR
 
-**Meaning:** The failure has no code and no specific error name. The message of the error says what occurred.
+**Meaning:** The failure has no code and no specific error name, or an S3 object body is longer or shorter than its size. The message of the error says what occurred.
 
 **Action:** Read `msg.error.message` and `msg.error.cause`. If you find a repeated cause, report it as an issue.
 
