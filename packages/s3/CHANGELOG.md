@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- AWS SDK 3.1190.0.
+- `getObject` reads the body into one buffer of the object size. A 100 MiB object used about 200 MiB of memory before. A body that is longer or shorter than its size fails with `AWS_ERROR`.
+- The dialog: the same All pages and Max pages rows as DynamoDB, Timeout after Write to, and the hint "Uses: ..." for the credentials of the AWS node.
+- The help explains Max size, paging, concurrency, the queue, the timeout, and the credentials of the node, with examples and links. The property lists show correctly again.
+
 ## 0.1.1 - 2026-12-08
 
 - The README, the `package.json` description, and the node help state that this package requires the core package `@pauldeng/node-red-contrib-aws`. The install command installs both packages.
