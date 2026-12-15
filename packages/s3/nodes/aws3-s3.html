@@ -395,58 +395,105 @@
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="aws3-s3">
-  Runs one Amazon S3 operation for each message.
+Runs one Amazon S3 operation for each message.
 
-  Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
+Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
 
-  ### Inputs
+### Inputs
 
-  : payload (object) : Input of the operation, with the keys of the S3 API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. The fields Bucket, Key, and Prefix can be set in the node. When a field is set, the message must have the same value or no value for it.
+: payload (object) : Input of the operation, with the keys of the S3 API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. The fields Bucket, Key, and Prefix can be set in the node. When a field is set, the message must have the same value or no value for it.
 
-  ### Outputs
+### Outputs
 
-  : payload (object) : Response of the operation without `$metadata`. The Write to field sets the property. For getObject, `Body` is a Buffer.
+: payload (object) : Response of the operation without `$metadata`. The Write to field sets the property. For getObject, `Body` is a Buffer.
 
-  ### Details
+### Details
 
-  Operations:
+#### Operations
 
-  : listBuckets : Lists the buckets of the account. Input: none.
-  : createBucket : Creates a bucket. Input: Bucket (the field, required). [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html)
-  : putObject : Writes an object. Input: Bucket (the field, required), Key (the field), Body (string or Buffer), and the other keys of the API. [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
-  : getObject : Reads an object. Input: Bucket (the field, required), Key (the field). `Body` is the whole object, so it is limited by Max size. [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)
-  : deleteObject : Deletes an object. Input: Bucket (the field, required), Key (the field). [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)
-  : listObjectsV2 : Lists the objects of a bucket. Input: Bucket (the field, required), Prefix (the field), ContinuationToken (optional). With All pages off, one page is read. With All pages on, the node reads each page up to Max pages. [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
+- `listBuckets` - Lists the buckets of the account. No input.
+- `createBucket` - Creates a bucket. Input Bucket (the field, required). Refer to [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html).
+- `putObject` - Writes an object. Input Bucket (the field, required), Key (the field), Body (string or Buffer), and the other keys of the API. Refer to [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html).
+- `getObject` - Reads an object. Input Bucket (the field, required), Key (the field). `Body` is the whole object, so Max size limits it. Refer to [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).
+- `deleteObject` - Deletes an object. Input Bucket (the field, required), Key (the field). Refer to [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html).
+- `listObjectsV2` - Lists the objects of a bucket. Input Bucket (the field, required), Prefix (the field), ContinuationToken (optional). Refer to [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
 
-  ### Settings
+#### Max size (getObject)
 
-  The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
+The node reads the whole object into memory before it sends the message. Max size is in bytes. The default is 10485760 (10 MiB), and the maximum is 104857600 (100 MiB).
 
-  : Override (boolean) : Not allowed for S3, because it would let a message choose the bucket. The field shows only in a node that was saved with Override on (for example an imported flow). Turn it off. Until then the node fails with `INVALID_CONFIG`, except for listBuckets.
-  : Bucket (string) : The bucket of the operation. Required for every operation but listBuckets. A message cannot choose another bucket.
-  : Key (string) : The object key. If it is set, a message with another key fails with `INVALID_INPUT`.
-  : Prefix (string) : For listObjectsV2: the prefix of the keys. If it is set, a message with another prefix fails with `INVALID_INPUT`.
-  : Max size (integer) : For getObject: the largest object that the node reads, in bytes, from 1 to 104857600 (default 10485760). A larger object fails with `TOO_LARGE`, and its body is not read.
-  : All pages (boolean) : For listObjectsV2: read every page, up to Max pages.
-  : Max pages (integer) : For listObjectsV2 with All pages: the maximum number of pages, from 1 to 100 (default 10). If there are more pages, the message fails with `PAGE_LIMIT`.
-  : Read from (msg property) : The message property that holds the input. The default is `payload`.
-  : Write to (msg property) : The message property that receives the result. The default is `payload`.
-  : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
-  : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`.
-  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile (~/.aws)` and `Access keys (stored in Node-RED)` give this node its own credentials. The region and the endpoint of the AWS configuration node still apply.
-  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`.
+If the size of the object is larger than Max size, the message fails with `TOO_LARGE`. The node does not read the body. If the body is longer or shorter than its size, the message fails with `AWS_ERROR`.
 
-  ### Errors
+Example: set Max size to `52428800` to read objects of up to 50 MiB (50 x 1048576 bytes).
 
-  : NO_CONFIG : The node has no AWS configuration node.
-  : INVALID_CONFIG : The configuration is not valid, for example no Bucket, Override set in an imported flow, or a Max size out of range.
-  : INVALID_INPUT : The input is not a plain object, the message has another Bucket, Key, or Prefix than the node, or the node cannot write the result.
-  : TOO_LARGE : getObject: the object is larger than Max size.
-  : PAGE_LIMIT : listObjectsV2 with All pages: there are more pages than Max pages.
-  : TIMEOUT : The operation was not complete before the time limit.
-  : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
-  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
-  : AWS_ERROR : Any other failure without a code.
-  : AWS error name : Amazon S3 rejected the request, for example `NoSuchBucket`, `NoSuchKey`, or `BucketAlreadyOwnedByYou`. The code is in `msg.error.code`.
+#### All pages (listObjectsV2)
+
+If the All pages field is off, the node reads one page. The output is the response of AWS. A page has up to 1000 keys. If `IsTruncated` is `true`, there are more pages.
+
+If the All pages field is on, the node reads the pages one after the other, up to Max pages. The output is `{ Contents, KeyCount, IsTruncated: false }`, with all objects in one message. If there are more pages than Max pages, the message fails with `PAGE_LIMIT`.
+
+To continue, increase the Max pages field and deploy the flow. Or turn off the All pages field, and read one page for each message. With Bucket (and Prefix) set in the node, send `msg.payload = { ContinuationToken: msg.payload.NextContinuationToken }`.
+
+> [!WARNING]
+> Turn on the All pages field only for results that fit in memory. The node keeps the list of all pages in memory until it sends the message. Use a low Max pages value.
+
+#### Override
+
+S3 has no Override, because the bucket is the destination of the request. A message cannot choose another bucket. The Override row shows only in a node that was saved with Override on (for example, an imported flow). Turn it off. Until then, each operation except listBuckets fails with `INVALID_CONFIG`.
+
+#### Concurrency, queue, and timeout
+
+The node runs up to Concurrency operations at the same time. More messages wait in a queue, up to Queue limit messages. If the queue is full, a new message fails with `QUEUE_FULL`, and the node does not start the operation.
+
+The Timeout starts when a message leaves the queue. It includes all attempts of the request (Max attempts of the AWS configuration node). If the operation is not complete in this time, the node cancels the request and the message fails with `TIMEOUT`.
+
+Example: with Concurrency `10`, Queue limit `1000`, and Timeout `30`, the node runs 10 operations, and 1000 messages can wait. The next message fails with `QUEUE_FULL`. Each operation has 30 seconds after it starts. With Queue limit `0`, a message fails with `QUEUE_FULL` when 10 operations run.
+
+The output messages can be in a different order than the input messages. Node-RED stops the node, for example when you deploy a change to it. The node then cancels all messages that are not complete, also the messages in the queue. Those messages do not go to a Catch node.
+
+#### Credentials of this node
+
+The default, `From the AWS node`, uses the credentials of the AWS configuration node. The hint `Uses: ...` below the field shows the credential mode of that node, for example `Uses: Default chain of us-east-1`.
+
+Give this node its own credentials only if it needs other permissions than the AWS configuration node, for example a read-only user. Select `Named profile (~/.aws)` or `Access keys (stored in Node-RED)`. The region, the endpoint, the retry settings, and the role still come from the AWS configuration node. If that node has a Role ARN, this node uses its own credentials to assume the role. A message cannot change the credentials.
+
+#### Settings
+
+The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
+
+: Bucket (string) : The bucket of the operation. Required for every operation but listBuckets. A message cannot choose another bucket.
+: Key (string) : The object key. If it is set, a message with another key fails with `INVALID_INPUT`.
+: Prefix (string) : For listObjectsV2, the prefix of the keys. If it is set, a message with another prefix fails with `INVALID_INPUT`.
+: Max size (integer) : For getObject, the largest object that the node reads, in bytes, from 1 to 104857600 (default 10485760). Refer to Max size.
+: All pages (boolean) : For listObjectsV2. Off (the default) reads one page. On reads every page, up to Max pages.
+: Max pages (integer) : For listObjectsV2 with All pages on. The maximum number of pages, from 1 to 100 (default 10).
+: Override (boolean) : Not allowed for S3. Refer to Override.
+: Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
+: Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).
+: Timeout (integer) : The time limit for each message, in seconds, from 1 to 900 (default 30). Refer to Concurrency, queue, and timeout.
+: Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10).
+: Queue limit (integer) : The maximum number of messages that wait, from 0 to 100000 (default 1000).
+: Credentials (string) : `From the AWS node` (the default), `Named profile (~/.aws)`, or `Access keys (stored in Node-RED)`. Refer to Credentials of this node.
+: Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
+
+#### Errors
+
+- `NO_CONFIG` - The node has no AWS configuration node.
+- `INVALID_CONFIG` - The configuration is not valid, for example no Bucket, Override set in an imported flow, or a Max size out of range.
+- `INVALID_INPUT` - The input is not a plain object. Or the message has another Bucket, Key, or Prefix than the node. Or the node cannot write the result.
+- `TOO_LARGE` - getObject read an object that is larger than Max size.
+- `PAGE_LIMIT` - listObjectsV2 with All pages found more pages than Max pages.
+- `TIMEOUT` - The operation was not complete before the time limit.
+- `QUEUE_FULL` - The queue has the number of messages of the Queue limit field. The node did not start the operation.
+- AWS error name - Amazon S3 rejected the request, for example `NoSuchBucket`, `NoSuchKey`, or `BucketAlreadyOwnedByYou`. The code is in `msg.error.code`.
+- System error code - A network or system error occurred (for example `ECONNREFUSED`).
+- `AWS_ERROR` - Any other failure without a code, or a body that is longer or shorter than its size.
+
+### References
+
+- [Listing object keys programmatically](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ListingKeysUsingAPIs.html) - pages of keys and prefixes
+- [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html), [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html), [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html), [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html), [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) - input and output of the operations
+- [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md) - the causes of each error code and what to do
 </script>

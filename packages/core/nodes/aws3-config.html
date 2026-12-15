@@ -319,76 +319,108 @@
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="aws3-config">
-  This node stores the region, endpoint, credentials, and retry settings for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
+This node stores the region, endpoint, credentials, and retry settings for the `aws3-*` AWS nodes. Nodes that select the same configuration node use the same AWS clients.
 
-  The AWS operations are in the service packages. Install a service package to get a node in the palette.
+The AWS operations are in the service packages. Install a service package to get a node in the palette.
 
-  ### Properties
+### Properties
 
-  The dialog has three tabs: Connection (Region and Credentials), Assume role (Role ARN, External ID, and Session name), and Advanced (Endpoint, Max attempts, and Retry mode). The name is above the tabs, and Test connection is below them.
+The dialog has three tabs. The name is above the tabs, and Test connection is below them.
 
-  : Region (string) : AWS region, for example `us-east-1`.
-  : Endpoint (string) : An http or https URL of a local or private endpoint. Do not put a user name, a password, a query, or a fragment in the URL. The endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust. Leave the field empty to use the public AWS endpoint.
-  : Credentials (string) : `Default chain (env, ~/.aws, SSO, IAM role)`, `Named profile (~/.aws)`, or `Access keys (stored in Node-RED)`.
-  : Profile (string) : The profile name for `Named profile (~/.aws)`.
-  : Access key ID, Secret key, Session token (string) : Fields for `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. You can leave the session token empty.
-  : Role ARN, External ID, Session name (string) : Optional. If you enter a role ARN, the node uses the credentials above to assume this role. The external ID and the session name are optional.
-  : Max attempts (integer) : The number of times that the SDK tries a request, from 1 to 10. The default is 3.
-  : Retry mode (string) : `Standard` (the default) or `Adaptive`.
+- Connection: Region and Credentials.
+- Assume role: Role ARN, External ID, and Session name.
+- Advanced: Endpoint, Max attempts, and Retry mode.
 
-  ### Details
+: Region (string) : The AWS region, for example `us-east-1`.
+: Credentials (string) : `Default chain (env, ~/.aws, SSO, IAM role)` (the default), `Named profile (~/.aws)`, or `Access keys (stored in Node-RED)`. Refer to Credentials below.
+: Profile (string) : The profile name for `Named profile (~/.aws)`.
+: Access key ID, Secret key, Session token (string) : The fields for `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. You can leave the session token empty.
+: Role ARN (string) : Optional. The ARN of an IAM role. The node uses the credentials above to assume this role. Refer to Role below.
+: External ID (string) : Optional. Enter it only if the trust policy of the role asks for an external ID.
+: Session name (string) : Optional. A name for the role session. AWS CloudTrail logs show this name.
+: Endpoint (string) : Optional. An http or https URL of a local or private endpoint. Leave it empty to use the public AWS endpoint. Refer to Endpoint below.
+: Max attempts (integer) : The number of times that the SDK tries a request, from 1 to 10 (default 3). The value 1 means no retry.
+: Retry mode (string) : `Standard` (the default) or `Adaptive`. Refer to Retries below.
 
-  #### Default chain
+### Details
 
-  The node reads the credentials in the same way as the AWS SDK. The chain reads these sources:
+#### Credentials
 
-  - Environment variables.
-  - The SSO token cache.
-  - A web identity token.
-  - The files `~/.aws/credentials` and `~/.aws/config`.
-  - An ECS or EC2 role.
+The Default chain reads the credentials in the same way as the AWS SDK. The chain reads these sources:
 
-  #### Named profile
+- Environment variables.
+- The SSO token cache.
+- A web identity token.
+- The files `~/.aws/credentials` and `~/.aws/config`.
+- An ECS or EC2 role.
 
-  The node reads the credentials of the named profile in `~/.aws/credentials` and `~/.aws/config`. It uses the same sources as the default provider chain for this profile.
+Named profile reads the profile in the files `~/.aws/config` and `~/.aws/credentials` of the user that runs Node-RED. It uses the same sources as the default provider chain for this profile. For an SSO profile, run `aws sso login` as this user. Run it again when the SSO session expires.
 
-  #### Access keys
+Access keys uses the keys that you enter. Node-RED stores them as credentials. The exported flow does not contain them.
 
-  The node uses the keys that you enter. Node-RED stores them as credentials. The exported flow does not contain them.
+#### Role
 
-  #### Role
+The node uses External ID and Session name only with a Role ARN. The AWS Security Token Service (STS) gives temporary credentials for the role. The call uses the region, the endpoint, and the retry settings of this node. The SDK renews the credentials before they expire.
 
-  The AWS Security Token Service (STS) gives temporary credentials for the role. The call uses the region and the endpoint of this node. The SDK renews the credentials before they expire.
+Use an External ID only if the owner of the role gives you one. The trust policy of the role then rejects a request without this value. Example configuration:
 
-  #### Environment variables
+- Role ARN: `arn:aws:iam::123456789012:role/node-red`
+- External ID: `example-id-42`
+- Session name: `node-red-line-1`
 
-  The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. At deploy, Node-RED replaces the value with the environment variable `NAME`.
+#### Endpoint
 
-  - If the variable is not set, the node shows `INVALID_CONFIG`.
-  - Text before or after `${NAME}` is not replaced.
-  - At deploy, a variable that is set but empty is the same as an empty field.
-  - The button Test connection rejects an empty variable.
+Use the Endpoint field for LocalStack or for a private endpoint, for example `http://localhost:4566`. Do not put a user name, a password, a query, or a fragment in the URL.
 
-  Do not put a secret in a flow. Use Access keys for a secret.
+> [!WARNING]
+> Use only an endpoint that you trust. The endpoint receives the request data, the access key ID, the session token, and the request signature. It does not receive the secret key. The request data can contain secrets, for example a secret value.
 
-  #### Test connection
+#### Retries
 
-  The button sends the values of the dialog to the Node-RED server. You do not need to save the values. The server calls the STS action `GetCallerIdentity`. The dialog shows the account and the ARN, or an error code.
+If a request fails with an error that the SDK can retry, the SDK tries again after a delay. Max attempts includes the first request. With the default 3, the SDK sends the first request and up to two retries. All attempts must finish in the Timeout of the service node.
 
-  - The test stops after 10 seconds.
-  - An unchanged secret key or session token comes from the stored credentials of this node.
-  - The values go from the browser to the server in the same way as at deploy. They are encrypted only if you serve Node-RED over HTTPS.
-  - In production, set `adminAuth`.
-  - The test sends the access key ID, the session token, and a signature to the endpoint in the dialog. It does not send the secret key.
-  - The test uses the endpoint for STS too. If the endpoint is only for one AWS service, the test fails.
+Standard is correct for most flows. Adaptive adds a rate limiter in the client. When AWS throttles requests, Adaptive can delay a request, also the first request. Use Adaptive only if this configuration node sends requests to one resource that AWS often throttles.
 
-  #### Errors
+Example configuration: Max attempts `5` and Retry mode `Adaptive`, for nodes that write to one DynamoDB table that often returns `ProvisionedThroughputExceededException`.
 
-  If a field is not valid, the configuration node does not stop the flow. Each node that uses it shows the status `INVALID_CONFIG` in a red ring. Each message to those nodes fails with the error code `INVALID_CONFIG`. A Catch node receives the code in `msg.error.code`.
+These two fields replace `AWS_MAX_ATTEMPTS`, `AWS_RETRY_MODE`, and the retry settings of a profile.
 
-  ### References
+#### Environment variables
 
-  - [Setting credentials in Node.js](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) - the credential provider chain
-  - [Retry behavior](https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html) - the retry modes
+The fields Region, Endpoint, Profile, Role ARN, External ID, and Session name accept a value that is only `${NAME}`. At deploy, Node-RED replaces the value with the environment variable `NAME`. For example, set Region to `${AWS_REGION}` and start Node-RED with `AWS_REGION=eu-west-1`.
+
+- If the variable is not set, the node shows `INVALID_CONFIG`.
+- Text before or after `${NAME}` is not replaced.
+- At deploy, a variable that is set but empty is the same as an empty field.
+- The button Test connection rejects an empty variable.
+
+Do not put a secret in a flow. Use Access keys for a secret.
+
+#### Test connection
+
+The button sends the values of the dialog to the Node-RED server. You do not need to save the values. The server calls the STS action `GetCallerIdentity`. The dialog shows the account and the ARN, or an error code.
+
+- The test stops after 10 seconds.
+- An unchanged secret key or session token comes from the stored credentials of this node.
+- The values go from the browser to the server in the same way as at deploy. They are encrypted only if you serve Node-RED over HTTPS.
+- In production, set `adminAuth`.
+- The test uses the endpoint for STS too. If the endpoint is only for one AWS service, the test fails.
+
+#### Errors
+
+If a field is not valid, the configuration node does not stop the flow. Each node that uses it shows the status `INVALID_CONFIG` in a red ring. Each message to those nodes fails with the error code `INVALID_CONFIG`. A Catch node receives the code in `msg.error.code`.
+
+AWS SDK warnings, for example `Credential refresh failed`, show in the Node-RED log under this node. Refer to Troubleshooting below.
+
+### References
+
+- [Setting credentials in Node.js](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) - the credential provider chain
+- [Shared config and credentials files](https://docs.aws.amazon.com/sdkref/latest/guide/file-format.html) - the files of a named profile
+- [IAM Identity Center authentication](https://docs.aws.amazon.com/sdkref/latest/guide/access-sso.html) - SSO profiles and `aws sso login`
+- [Assume role credential provider](https://docs.aws.amazon.com/sdkref/latest/guide/feature-assume-role-credentials.html) - role ARN, external ID, and session name
+- [Access to AWS accounts owned by third parties](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html) - when a role needs an external ID
+- [Retry behavior](https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html) - the retry modes and max attempts
+- [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md) - error codes, credentials, and the warning `Credential refresh failed`
 </script>

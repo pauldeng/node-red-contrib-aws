@@ -369,104 +369,126 @@
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="aws3-dynamodb">
-  Runs one Amazon DynamoDB operation for each message.
+Runs one Amazon DynamoDB operation for each message.
 
-  Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
+Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS configuration node (`aws3-config`) that this node uses. Install both packages and restart Node-RED.
 
-  ### Inputs
+### Inputs
 
-  : payload (object) : Input of the operation, with the keys of the AWS API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. Any value that is not a plain object causes an `INVALID_INPUT` error.
+: payload (object) : Input of the operation, with the keys of the AWS API. The Read from field sets the property. If `msg.payload` is not present or is `null`, the node uses `{}`. Any value that is not a plain object causes an `INVALID_INPUT` error.
 
-  ### Outputs
+### Outputs
 
-  : payload (object) : Response of the operation without `$metadata`. The Write to field sets the property. Except for batchGet and batchWrite, binary values are Buffers and DynamoDB sets are arrays. Refer to Batch operations.
+: payload (object) : Response of the operation without `$metadata`. The Write to field sets the property. Except for batchGet and batchWrite, binary values are Buffers and DynamoDB sets are arrays. Refer to Batch operations.
 
-  ### Details
+### Details
 
-  The node sends `msg.payload` to DynamoDB. Only the operations get, put, update, delete, query, and scan have a Table field. If `msg.payload.TableName` is undefined, the node uses the Table field when it is not empty. If the Table field is not empty and `msg.payload.TableName` is another table, the message fails with `INVALID_INPUT`, unless the Override field is on. The batch and transact operations name the tables inside the input, so the Override field does not apply to them. The batch and transact operations have no Table field. The input has the names of the tables.
+The node sends `msg.payload` to DynamoDB. The node converts JavaScript values to and from DynamoDB types. Items are plain objects, not attribute-value maps.
 
-  The node converts JavaScript values to and from DynamoDB types. Items are plain objects, not attribute-value maps.
+#### Operations
 
-  Operations:
+- `get` - Reads one item. Input `Key`. Output `Item`. Refer to [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html).
+- `put` - Writes one item. Input `Item`, optional `ConditionExpression`. Refer to [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html).
+- `update` - Changes the attributes of one item. Input `Key`, `UpdateExpression`, `ExpressionAttributeValues`. Refer to [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html).
+- `delete` - Deletes one item. Input `Key`, optional `ConditionExpression`. Refer to [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html).
+- `query` - Reads the items that have one partition key. Input `KeyConditionExpression`, `ExpressionAttributeValues`. Refer to [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html).
+- `scan` - Reads the items of a table or an index. Input optional `FilterExpression`. Refer to [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html).
+- `batchGet` - Reads up to 100 items from one or more tables. Input `RequestItems`. Refer to [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html).
+- `batchWrite` - Puts or deletes up to 25 items in one or more tables. Input `RequestItems`. Refer to [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html).
+- `transactGet` - Reads up to 100 items in one transaction. Input `TransactItems`. Refer to [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html).
+- `transactWrite` - Writes up to 100 items in one transaction. Input `TransactItems`. Refer to [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html).
 
-  : get : Reads one item. Input: `Key`. Output: `Item`. Refer to [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html).
-  : put : Writes one item. Input: `Item`, optional `ConditionExpression`. Refer to [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html).
-  : update : Changes the attributes of one item. Input: `Key`, `UpdateExpression`, `ExpressionAttributeValues`. Refer to [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html).
-  : delete : Deletes one item. Input: `Key`, optional `ConditionExpression`. Refer to [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html).
-  : query : Reads the items that have one partition key. Input: `KeyConditionExpression`, `ExpressionAttributeValues`. Refer to [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html).
-  : scan : Reads the items of a table or an index. Input: optional `FilterExpression`. Refer to [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html).
-  : batchGet : Reads up to 100 items from one or more tables. Input: `RequestItems`. Refer to [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html).
-  : batchWrite : Puts or deletes up to 25 items in one or more tables. Input: `RequestItems`. Refer to [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html).
-  : transactGet : Reads up to 100 items in one transaction. Input: `TransactItems`. Refer to [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html).
-  : transactWrite : Writes up to 100 items in one transaction. Input: `TransactItems`. Refer to [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html).
+#### Table and Override
 
-  ### All pages (query and scan)
+Only the operations get, put, update, delete, query, and scan have a Table field. If `msg.payload.TableName` is undefined, the node uses the Table field when it is not empty. If the Table field is not empty and `msg.payload.TableName` is another table, the message fails with `INVALID_INPUT`, unless the Override field is on. The batch and transact operations have no Table field. Their input has the names of the tables, so the Override field does not apply to them.
 
-  If the All pages field is off, the node reads one page. The output is the response of AWS.
+Example: the Table field is `orders` and Override is on. Then `msg.payload = { TableName: "orders-test", Key: { id: "1" } }` reads from `orders-test`. With Override off, this message fails with `INVALID_INPUT`.
 
-  If the All pages field is on, the node reads the pages one after the other. It stops when a response has no `LastEvaluatedKey` or an empty `LastEvaluatedKey`. The output is `{ Items, Count, ScannedCount }`. `Items` is not present if no page has `Items` (for example, if the input has `Select: "COUNT"`). If the input has `ExclusiveStartKey`, the node starts at this key.
+#### All pages (query and scan)
 
-  If the input has `Limit`, the node sends it with each request. `Limit` is the maximum number of items that DynamoDB evaluates for one page, before a filter. A page can have fewer items than `Limit`, or no items. If a page ends exactly at `Limit`, DynamoDB can return a `LastEvaluatedKey`. The node then sends one more request, and this request can return no items.
+If the All pages field is off, the node reads one page. The output is the response of AWS.
 
-  The Max pages field sets the maximum number of requests, from 1 to 1000 (default 10). If the last permitted response has a `LastEvaluatedKey` that is not empty, the message fails with `PAGE_LIMIT`. This error does not prove that there are more items. The error gives no key.
+If the All pages field is on, the node reads the pages one after the other. It stops when a response has no `LastEvaluatedKey` or an empty `LastEvaluatedKey`. The output is `{ Items, Count, ScannedCount }`, with all items in one message. `Items` is not present if no page has `Items` (for example, if the input has `Select: "COUNT"`). If the input has `ExclusiveStartKey`, the node starts at this key.
 
-  To continue, increase the Max pages field and deploy the flow. Then send the message again. Or turn off the All pages field, and send each `LastEvaluatedKey` as the next `ExclusiveStartKey`.
+If the input has `Limit`, the node sends it with each request. `Limit` is the maximum number of items that DynamoDB evaluates for one page, before a filter. A page can have fewer items than `Limit`, or no items. If a page ends exactly at `Limit`, DynamoDB can return a `LastEvaluatedKey`. The node then sends one more request, and this request can return no items.
 
-  > [!WARNING]
-  > Turn on the All pages field only for results that fit in memory. The node keeps all items of all pages in memory until it sends the message. Node.js uses more memory than the size of the DynamoDB responses, and the amount has no fixed limit. Use a low Max pages value.
+The Max pages field sets the maximum number of requests. If the last permitted response has a `LastEvaluatedKey` that is not empty, the message fails with `PAGE_LIMIT`. This error does not prove that there are more items. The error gives no key.
 
-  ### Batch operations
+To continue, increase the Max pages field and deploy the flow. Then send the message again. Or turn off the All pages field, and read one page for each message. Send each `LastEvaluatedKey` as the next `ExclusiveStartKey`. For example, for a scan with the Table field set, send `msg.payload = { ExclusiveStartKey: msg.payload.LastEvaluatedKey }`. For a query, also send the `KeyConditionExpression` and the `ExpressionAttributeValues` again.
 
-  The batch operations do not retry. If DynamoDB does not process some requests, the output has `UnprocessedItems` (batchWrite) or `UnprocessedKeys` (batchGet). The node does not change these values. A DynamoDB set stays a `Set`, so that a retry writes the same types. The output of the batch operations has no other conversion than the removal of `$metadata`.
+> [!WARNING]
+> Turn on the All pages field only for results that fit in memory. The node keeps all items of all pages in memory until it sends the message. Node.js uses more memory than the size of the DynamoDB responses, and the amount has no fixed limit. Use a low Max pages value.
 
-  To retry batchWrite, send `msg.payload = { RequestItems: msg.payload.UnprocessedItems }` to the node. To retry batchGet, send `msg.payload = { RequestItems: msg.payload.UnprocessedKeys }`.
+#### Batch operations
 
-  ### Limits
+The batch operations do not retry. If DynamoDB does not process some requests, the output has `UnprocessedItems` (batchWrite) or `UnprocessedKeys` (batchGet). The node does not change these values. A DynamoDB set stays a `Set`, so that a retry writes the same types. The output of the batch operations has no other conversion than the removal of `$metadata`.
 
-  - A JavaScript Number holds an integer from -(2<sup>53</sup> - 1) to 2<sup>53</sup> - 1 only. The SDK rejects a Number outside this range when the node writes it. To write an integer outside this range, use a `BigInt` in a Function node.
-  - The node returns a DynamoDB integer outside this range as a `BigInt`. If a number outside this range has a decimal part or an exponent, the SDK fails when the node reads it. A decimal number in this range keeps the precision of a JavaScript Number only.
-  - The node returns DynamoDB sets as arrays, except in the batch operations. To write a set, make a `Set` in a Function node, for example `new Set(["a", "b"])`.
-  - The SDK rejects a `Date` value in an item. Write a string (for example an ISO 8601 date) instead.
+To retry batchWrite, send `msg.payload = { RequestItems: msg.payload.UnprocessedItems }` to the node. To retry batchGet, send `msg.payload = { RequestItems: msg.payload.UnprocessedKeys }`.
 
-  ### Timeout and close
+#### Limits
 
-  The Timeout field sets a time limit for each message, from 1 to 900 seconds (default 30). The time limit applies to the complete operation. If the operation is not complete in this time, the node cancels the request. When Node-RED stops the node (for example, when you deploy a change to it), the node cancels the messages that are not complete. Those messages do not go to a Catch node.
+- A JavaScript Number holds an integer from -(2<sup>53</sup> - 1) to 2<sup>53</sup> - 1 only. The SDK rejects a Number outside this range when the node writes it. To write an integer outside this range, use a `BigInt` in a Function node.
+- The node returns a DynamoDB integer outside this range as a `BigInt`. If a number outside this range has a decimal part or an exponent, the SDK fails when the node reads it. A decimal number in this range keeps the precision of a JavaScript Number only.
+- The node returns DynamoDB sets as arrays, except in the batch operations. To write a set, make a `Set` in a Function node, for example `new Set(["a", "b"])`.
+- The SDK rejects a `Date` value in an item. Write a string (for example an ISO 8601 date) instead.
 
-  The AWS configuration node supplies the region, the endpoint, and the credentials. The node processes messages at the same time, so the order of the output messages can differ from the order of the input messages.
+#### Concurrency, queue, and timeout
 
-  ### Settings
+The node runs up to Concurrency operations at the same time. More messages wait in a queue, up to Queue limit messages. If the queue is full, a new message fails with `QUEUE_FULL`, and the node does not start the operation.
 
-  The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
+The Timeout starts when a message leaves the queue. It includes all attempts of the request (Max attempts of the AWS configuration node). If the operation is not complete in this time, the node cancels the request and the message fails with `TIMEOUT`.
 
-  : Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
-  : Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).
-  : Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10). More messages wait in a queue.
-  : Queue limit (integer) : The maximum number of waiting messages, from 0 to 100000 (default 1000). If the queue is full, a new message fails with `QUEUE_FULL`. The Timeout field starts when a message leaves the queue.
-  : Override (boolean) : Off (the default): the table of a message must be the same as the table field of the node, or the message fails with `INVALID_INPUT`. If the field is empty, the message can set the table. On: the value in the message wins.
-  : Credentials (string) : `From the AWS node` (the default) uses the credentials of the AWS configuration node. `Named profile (~/.aws)` and `Access keys (stored in Node-RED)` give this node its own credentials. The region, the endpoint, the retry settings, and the role of the AWS configuration node still apply.
-  : Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
+Example: with Concurrency `10`, Queue limit `1000`, and Timeout `30`, the node runs 10 operations, and 1000 messages can wait. The next message fails with `QUEUE_FULL`. Each operation has 30 seconds after it starts. With Queue limit `0`, a message fails with `QUEUE_FULL` when 10 operations run.
 
-  ### Errors
+The output messages can be in a different order than the input messages. Node-RED stops the node, for example when you deploy a change to it. The node then cancels all messages that are not complete, also the messages in the queue. Those messages do not go to a Catch node.
 
-  If the node configuration is not valid, the node shows the error code in a red ring. Each message then fails with the same error code. A Catch node receives the code in `msg.error.code`.
+#### Credentials of this node
 
-  : NO_CONFIG : The node has no AWS configuration node.
-  : INVALID_CONFIG : The AWS configuration node, the operation, the timeout, All pages, or Max pages is not valid. The Read from, Write to, Concurrency, Queue limit, Override, or Credentials field is also not valid, or a Profile or key is missing. A Read from or Write to path must not have a `[msg.x]` part or the name `__proto__`, `constructor`, or `prototype`. All pages must be `true` or `false`. The string `"true"` is not valid.
+The default, `From the AWS node`, uses the credentials of the AWS configuration node. The hint `Uses: ...` below the field shows the credential mode of that node, for example `Uses: Default chain of us-east-1`.
 
-  If a message fails, the node sends the original message to a Catch node and shows the error code in a red ring. The node removes the status after the next operation is complete without an error. The error code is in `msg.error.code`. For an error from AWS or the network, `msg.error.cause` contains the original error. An AWS service error also has `$metadata`.
+Give this node its own credentials only if it needs other permissions than the AWS configuration node, for example a read-only user. Select `Named profile (~/.aws)` or `Access keys (stored in Node-RED)`. The region, the endpoint, the retry settings, and the role still come from the AWS configuration node. If that node has a Role ARN, this node uses its own credentials to assume the role. A message cannot change the credentials.
 
-  : INVALID_INPUT : The input property (`msg.payload` by default) is not a plain object, the message has another resource than the node and Override is off, or the node cannot write the result to the Write to property (for example, the path has a getter, a class instance, or text as a parent).
-  : TIMEOUT : The operation was not complete before the time limit.
-  : QUEUE_FULL : The queue has the number of messages of the Queue limit field. The node did not start the operation.
-  : PAGE_LIMIT : The last permitted response of query or scan has a `LastEvaluatedKey` that is not empty.
-  : AWS error name : AWS rejected the request (for example `ResourceNotFoundException` or `ConditionalCheckFailedException`).
-  : System error code : A network or system error occurred (for example `ECONNREFUSED`).
-  : AWS_ERROR : Any other failure without a code.
+#### Settings
 
-  ### References
+The dialog has two tabs. General has the operation, its fields, Override, and the name. Advanced has the other settings below.
 
-  - [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html), [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html), [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html), [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html) - input and output of the item operations
-  - [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html), [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html) - input and output of `query` and `scan`
-  - [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html), [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html), [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html), [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html) - input and output of the batch and transact operations
+: Table (string) : The table of get, put, update, delete, query, and scan. Refer to Table and Override.
+: All pages (boolean) : For query and scan. Off (the default) reads one page. On reads every page, up to Max pages.
+: Max pages (integer) : For query and scan with All pages on. The maximum number of requests, from 1 to 1000 (default 10).
+: Override (boolean) : Off (the default) or on. If Override is on, the table in a message wins over the Table field. Refer to Table and Override.
+: Read from (msg property) : The message property that holds the input. The default is `payload`. The node follows only own data properties of plain objects and arrays.
+: Write to (msg property) : The message property that receives the result. The default is `payload`. The node writes only to own data properties of plain objects and arrays. It creates a missing parent (an array before an index such as `[0]`).
+: Timeout (integer) : The time limit for each message, in seconds, from 1 to 900 (default 30). Refer to Concurrency, queue, and timeout.
+: Concurrency (integer) : The maximum number of operations that run at the same time, from 1 to 1000 (default 10).
+: Queue limit (integer) : The maximum number of messages that wait, from 0 to 100000 (default 1000).
+: Credentials (string) : `From the AWS node` (the default), `Named profile (~/.aws)`, or `Access keys (stored in Node-RED)`. Refer to Credentials of this node.
+: Profile, Access key ID, Secret key, Session token (string) : The fields for `Named profile (~/.aws)` and `Access keys (stored in Node-RED)`. The access key ID and the secret key are necessary. The profile accepts a value that is only `${NAME}`.
+
+#### Errors
+
+If the node configuration is not valid, the node shows the error code in a red ring. Each message then fails with the same error code. A Catch node receives the code in `msg.error.code`.
+
+- `NO_CONFIG` - The node has no AWS configuration node.
+- `INVALID_CONFIG` - The AWS configuration node, the operation, the timeout, All pages, or Max pages is not valid. The Read from, Write to, Concurrency, Queue limit, Override, or Credentials field is also not valid, or a Profile or key is missing. A Read from or Write to path must not have a `[msg.x]` part or the name `__proto__`, `constructor`, or `prototype`. All pages must be `true` or `false`. The string `"true"` is not valid.
+
+If a message fails, the node sends the original message to a Catch node and shows the error code in a red ring. The node removes the status after the next operation is complete without an error. The error code is in `msg.error.code`. For an error from AWS or the network, `msg.error.cause` contains the original error. An AWS service error also has `$metadata`.
+
+- `INVALID_INPUT` - The input property (`msg.payload` by default) is not a plain object. Or the message has another table than the node and Override is off. Or the node cannot write the result to the Write to property (for example, a parent is a getter, a class instance, or text).
+- `TIMEOUT` - The operation was not complete before the time limit.
+- `QUEUE_FULL` - The queue has the number of messages of the Queue limit field. The node did not start the operation.
+- `PAGE_LIMIT` - The last permitted response of query or scan has a `LastEvaluatedKey` that is not empty.
+- AWS error name - AWS rejected the request (for example `ResourceNotFoundException` or `ConditionalCheckFailedException`).
+- System error code - A network or system error occurred (for example `ECONNREFUSED`).
+- `AWS_ERROR` - Any other failure without a code.
+
+### References
+
+- [Paginating table query results](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.Pagination.html) - pages, `LastEvaluatedKey`, and `ExclusiveStartKey` for `query`
+- [Scanning tables](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Scan.html) - pages and `Limit` for `scan`
+- [GetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html), [PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html), [UpdateItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html), [DeleteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_DeleteItem.html) - input and output of the item operations
+- [Query](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html), [Scan](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html) - input and output of `query` and `scan`
+- [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html), [BatchWriteItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html), [TransactGetItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactGetItems.html), [TransactWriteItems](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html) - input and output of the batch and transact operations
+- [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md) - the causes of each error code and what to do
 </script>
