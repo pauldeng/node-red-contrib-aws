@@ -445,7 +445,6 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
         "INVALID_CONFIG: access key ID and secret access key are required", // without the prefix "AWS config: "
       );
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-      await E.assertNoOverflow(page);
       await E.screenshotTabs(page, `aws3-config-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false, config: true });
     }

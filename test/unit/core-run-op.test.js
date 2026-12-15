@@ -37,6 +37,7 @@ const start = (node, msg = { payload: {} }) => {
   return { run, sent, calls };
 };
 
+// Fake: the identity of the result and of the arguments is visible only in the process; Node-RED clones at Debug.
 test("run result is msg.payload as-is: no normalize, no $metadata strip; args are client, filled input, config, node, signal", async () => {
   const result = { $metadata: { httpStatusCode: 200 }, bytes: new Uint8Array([1]), set: new Set(["a"]) };
   behaviour = async () => result;
@@ -61,6 +62,7 @@ test("run result is msg.payload as-is: no normalize, no $metadata strip; args ar
   assert.deepEqual(node.statuses, [{}]);
 });
 
+// Fake: a run that returns a falsy value or throws synchronously on demand; no shipped operation does.
 test("a falsy run result is still the payload; a synchronous throw is handled like a rejection", async () => {
   for (const value of [0, "", false, null, undefined]) {
     behaviour = async () => value;
@@ -83,6 +85,7 @@ test("a falsy run result is still the payload; a synchronous throw is handled li
   assert.equal(calls[0][0].code, "PARSE_ERROR");
 });
 
+// Fake: sealed parents and arrays with a non-writable length are messages that only a Function node builds.
 test("the result is written into message data: the accepted shapes", async () => {
   behaviour = async () => "r";
   const sealedWithSlot = Object.seal({ res: 0 }); // a sealed parent still takes a new value in an existing slot
@@ -103,6 +106,7 @@ test("the result is written into message data: the accepted shapes", async () =>
   }
 });
 
+// Fake: frozen, sealed, accessor and class-instance destinations are messages that only a Function node builds.
 test("a destination that is not message data is INVALID_INPUT before the operation runs; nothing shared changes", async () => {
   behaviour = async () => "r";
   const shared = { keep: 1 };
@@ -154,6 +158,7 @@ test("a destination that is not message data is INVALID_INPUT before the operati
   assert.deepEqual(frozen, { res: 1 });
 });
 
+// Kept: no real test reaches an inherited name below a missing parent; the fake counts the operation runs.
 test("a missing parent and an inherited name below it: INVALID_INPUT before the operation, msg unchanged", async () => {
   const before = received.length;
   for (const outProp of ["payload.toString", "payload.valueOf", "a.b.hasOwnProperty"]) {
@@ -167,6 +172,7 @@ test("a missing parent and an inherited name below it: INVALID_INPUT before the 
   assert.equal(received.length, before, "no operation ran");
 });
 
+// Kept: no real test writes below a new array index; the fake shows the message without a Debug clone.
 test("a missing parent before an index is a new array, as RED.util.setMessageProperty makes it", async () => {
   behaviour = () => "r";
   const msg = { payload: {} };
@@ -177,6 +183,7 @@ test("a missing parent before an index is a new array, as RED.util.setMessagePro
   assert.deepEqual(msg.rows, [{ item: "r" }]);
 });
 
+// Fake: getters and proxies are inputs that only a Function node builds; the fake counts their calls.
 test("the input check calls no getter and no proxy trap", async () => {
   let reads = 0;
   const tagged = {};
@@ -192,6 +199,7 @@ test("the input check calls no getter and no proxy trap", async () => {
   assert.equal(received.length, before, "no operation ran");
 });
 
+// Fake: a run that throws an error whose getters throw, on demand.
 test("an error whose getters throw still ends the message once with AWS_ERROR", async () => {
   const bad = new Error("x");
   Object.defineProperty(bad, "code", {
@@ -215,6 +223,7 @@ test("an error whose getters throw still ends the message once with AWS_ERROR", 
   assert.equal(calls[0][0].code, "AWS_ERROR");
 });
 
+// Fake: a run that throws a forged AwsNodeError, on demand.
 test("an error named AwsNodeError with a getter for its code is not trusted: AWS_ERROR, done once", async () => {
   const fake = new Error("x");
   fake.name = "AwsNodeError";
@@ -232,6 +241,7 @@ test("an error named AwsNodeError with a getter for its code is not trusted: AWS
   assert.equal(calls[0][0].code, "AWS_ERROR");
 });
 
+// Fake: proxies, a revoked proxy and a module namespace are inputs that only a Function node builds.
 test("a proxied prototype, a revoked proxy, a module namespace and an arguments object are not message data", async () => {
   let traps = 0;
   const counting = new Proxy({}, { get: () => () => (traps++, null) });
@@ -255,6 +265,7 @@ test("a proxied prototype, a revoked proxy, a module namespace and an arguments 
   assert.equal(received.length, before, "no operation ran");
 });
 
+// Fake: a validate hook that throws an error whose message getter throws, on demand.
 test("a latched error whose message is an inherited getter still fails each message once", async () => {
   class Odd extends AwsNodeError {
     get message() {

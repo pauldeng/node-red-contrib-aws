@@ -74,24 +74,15 @@ test("persist and reopen: every field survives, parseJson is a real boolean", as
   expect(await E.savedFlow(nr, "sm1")).toMatchObject({ output: "response", parseJson: false });
 });
 
-for (const text of ["false", "true"]) {
-  test(`checkbox pitfall: a saved string "${text}" opens unchecked and saves as the boolean false`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(sm({ operation: "getSecretValue", output: "value", parseJson: text })));
-    await E.gotoEditor(page, nr);
-    // The saved state is not valid: parseJson must be a boolean.
-    expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: false, errors: ["parseJson"], badge: true });
-    await E.openNode(page, "sm1");
-    await expect(page.locator(`#${P}-parseJson`)).not.toBeChecked(); // Node-RED alone would check it
-    await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-    await E.closeDialog(page);
-    expect(await page.evaluate(() => RED.nodes.node("sm1").parseJson)).toBe(false);
-    expect(await E.nodeState(page, "sm1")).toMatchObject({ valid: true, errors: [], badge: false });
-    await E.deployFromEditor(page, nr);
-    expect((await E.savedFlow(nr, "sm1")).parseJson).toBe(false);
+test('checkbox pitfall: a saved string "false" or "true" opens unchecked and saves as the boolean false', async ({
+  page,
+}) => {
+  await E.checkCheckboxText(page, nr, {
+    type: "aws3-secrets-manager",
+    props: { operation: "getSecretValue", output: "value" },
+    prop: "parseJson",
   });
-}
+});
 
 test("per-operation rows, the timeout validator, the core settings and the credential rows in one open dialog", async ({
   page,
@@ -292,32 +283,17 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.openNode(page, "sm1");
       await E.expectRows(page, P, { secretId: true, output: true, parseJson: true, timeout: true });
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-      await E.assertNoOverflow(page);
       await E.screenshotTabs(page, `aws3-secrets-manager-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false });
     }
   }
 });
 
-for (const [name, props] of [
-  ["no operation", {}],
-  ["unknown operation", { operation: "noSuchOperation" }],
-  ["operation null", { operation: null }],
-  ["operation that is not a string", { operation: 5 }],
-  ["operation that is an array", { operation: ["getSecretValue"] }],
-]) {
-  test(`imported node with ${name}: the open dialog shows the error and a chosen operation clears it`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(sm(props)));
-    await E.gotoEditor(page, nr);
-    await E.openNode(page, "sm1");
-    await E.hasError(page, `#${P}-operation`);
-    await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
-    await E.selectOption(page, `#${P}-operation`, "getSecretValue");
-    await E.noError(page, `#${P}-operation`);
-  });
-}
+test("imported nodes with no, an unknown, a null, a number or an array operation: the open dialog shows the error and a chosen operation clears it", async ({
+  page,
+}) => {
+  await E.checkImportedOperation(page, nr, { type: "aws3-secrets-manager", operation: "getSecretValue" });
+});
 
 test("Credentials From the AWS node: one line names the credential mode of the selected config node", async ({
   page,

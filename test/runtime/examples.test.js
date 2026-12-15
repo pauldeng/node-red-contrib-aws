@@ -35,7 +35,9 @@ for (const pkg of readdirSync(packages)) {
 // `secretName` (optional): the example creates a secret with this name; the harness makes it unique per run and cleans up.
 // `output` (optional, default "payload"): the property that the output Debug node shows.
 // `check(value)`: asserts that property, which is what the output Debug node shows.
+// `deployOnly`: the example has no inject (only a configuration node and a comment): it must deploy.
 const expected = {
+  "core/examples/01-aws-config.json": { deployOnly: true },
   "dynamodb/examples/01-put-and-get.json": {
     tableName: "example",
     check: (payload) => assert.deepEqual(payload.Item, { id: "42", name: "example" }),
@@ -110,6 +112,7 @@ for (const file of examples) {
     }
 
     await nr.deploy(flows);
+    if (want.deployOnly) return assert.ok(!flows.some((n) => n.type === "inject"));
     // The examples have no Catch node: a failed node sends its error to the Debug sidebar with its own id.
     const watched = flows.filter((n) => n.type === "debug" || n.type.startsWith("aws3-")).map((n) => n.id);
     const seen = nr.waitForDebug((d) => watched.includes(d.id)); // the output Debug or a node error, whichever comes first

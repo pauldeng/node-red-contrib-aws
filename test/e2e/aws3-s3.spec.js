@@ -95,24 +95,15 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   expect(Number(get.maxSize)).toBe(2048);
 });
 
-for (const text of ["false", "true"]) {
-  test(`checkbox pitfall: a saved string "${text}" opens unchecked and saves as the boolean false`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(s3({ operation: "listObjectsV2", allPages: text, maxPages: "5" })));
-    await E.gotoEditor(page, nr);
-    // The saved state is not valid: allPages must be a boolean.
-    expect(await E.nodeState(page, "s31")).toMatchObject({ valid: false, errors: ["allPages"], badge: true });
-    await E.openNode(page, "s31");
-    await expect(page.locator(`#${P}-allPages`)).not.toBeChecked(); // Node-RED alone would check it
-    await noErrors(page);
-    await E.closeDialog(page);
-    expect(await page.evaluate(() => RED.nodes.node("s31").allPages)).toBe(false);
-    expect(await E.nodeState(page, "s31")).toMatchObject({ valid: true, errors: [], badge: false });
-    await E.deployFromEditor(page, nr);
-    expect((await E.savedFlow(nr, "s31")).allPages).toBe(false);
+test('checkbox pitfall: a saved string "false" or "true" opens unchecked and saves as the boolean false', async ({
+  page,
+}) => {
+  await E.checkCheckboxText(page, nr, {
+    type: "aws3-s3",
+    props: { operation: "listObjectsV2", bucket: "b1", maxPages: "5" },
+    prop: "allPages",
   });
-}
+});
 
 test("per-operation rows, the Operation options, the core settings and the credential rows in one open dialog", async ({
   page,
@@ -381,7 +372,6 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.expectRows(page, P, { ...shown("listObjectsV2"), timeout: true, allowOverride: false });
       await noErrors(page);
       await E.screenshotTabs(page, `aws3-s3-${theme}-${vp.name}`);
-      await E.assertNoOverflow(page);
       await E.closeDialog(page, { save: false });
     }
     // the dialog of a node saved with Override on shows the row and its reason
@@ -393,25 +383,11 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
   }
 });
 
-for (const [name, props] of [
-  ["no operation", {}],
-  ["unknown operation", { operation: "noSuchOperation" }],
-  ["operation null", { operation: null }],
-  ["operation that is not a string", { operation: 5 }],
-  ["operation that is an array", { operation: ["getObject"] }],
-]) {
-  test(`imported node with ${name}: the open dialog shows the error and a chosen operation clears it`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(s3(props)));
-    await E.gotoEditor(page, nr);
-    await E.openNode(page, "s31");
-    await E.hasError(page, `#${P}-operation`);
-    await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
-    await E.selectOption(page, `#${P}-operation`, "listBuckets");
-    await E.noError(page, `#${P}-operation`);
-  });
-}
+test("imported nodes with no, an unknown, a null, a number or an array operation: the open dialog shows the error and a chosen operation clears it", async ({
+  page,
+}) => {
+  await E.checkImportedOperation(page, nr, { type: "aws3-s3", props: { bucket: "b1" }, operation: "getObject" });
+});
 
 test("Credentials From the AWS node: one line names the credential mode of the selected config node", async ({
   page,

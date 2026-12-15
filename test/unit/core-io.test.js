@@ -1,5 +1,6 @@
 "use strict";
-// T3c pure logic: normalize, plain-object check, error wrapping, and the input/output/status contract (fake RED).
+// T3c pure logic: normalize, plain-object check, error wrapping; and, with a fake RED, the cases of the input, output and
+// status contract that no real test reaches (each test says why).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
@@ -144,47 +145,20 @@ const send = async (node, msg) => {
   return { sent, err: calls[0][0] };
 };
 
-test("payload matrix", async () => {
-  const node = make({ aws: "c", operation: "op", table: "T" });
-  for (const payload of [undefined, null, {}, vm.runInNewContext("({Key: 1})")]) {
-    const { sent, err } = await send(node, { payload, topic: "t" });
-    assert.equal(err, undefined);
-    assert.equal(sent[0].topic, "t");
-    assert.equal(sent[0].payload.echoed.TableName, "T");
-  }
-  class Foo {}
-  for (const payload of ["s", 0, "", new Foo()]) {
-    // the rule itself is the isPlainObject test
-    const msg = { payload, topic: "t" };
-    const { sent, err } = await send(node, msg);
-    assert.equal(sent.length, 0);
-    assert.ok(err instanceof AwsNodeError);
-    assert.equal(err.code, "INVALID_INPUT");
-    assert.deepEqual(Object.keys(msg), ["payload", "topic"]);
-    assert.equal(msg.payload, payload, "msg unchanged on error");
-  }
-});
-
-test("field fill and lock: the node value fills a missing key; a different message value needs allowOverride", async () => {
+// Kept rows: no real test reaches them. A JSON message cannot hold an undefined value, and the runtime lock test and S8
+// (test/e2e/flows.spec.js) cover a different value, Override on, and an empty node field.
+test("field fill and lock: an undefined key is filled; an empty or null value is not the node value", async () => {
   const seen = [];
   behaviour = async (command) => (seen.push(command.input), {});
   // [config, payload, TableName that reaches the client, or "INVALID_INPUT"]
   const cases = [
-    [{ table: "N" }, {}, "N"],
     [{ table: "N" }, { TableName: undefined }, "N"],
-    [{ table: "N" }, { TableName: "N" }, "N"],
-    [{ table: "N" }, { TableName: "P" }, "INVALID_INPUT"],
     [{ table: "N" }, { TableName: "" }, "INVALID_INPUT"],
     [{ table: "N" }, { TableName: null }, "INVALID_INPUT"],
-    [{ table: "N", allowOverride: true }, { TableName: "P" }, "P"],
     [{ table: "N", allowOverride: true }, { TableName: "" }, ""],
     [{ table: "N", allowOverride: true }, { TableName: null }, null],
-    [{ table: "N", allowOverride: false }, { TableName: "P" }, "INVALID_INPUT"],
-    [{ table: "" }, { TableName: "P" }, "P"], // an empty node field takes the value from the message
-    [{ table: "" }, {}, undefined],
-    [{}, { TableName: "P" }, "P"],
-    [{}, {}, undefined],
     [{ table: null }, { TableName: "P" }, "P"],
+    [{}, {}, undefined],
   ];
   for (const [config, payload, expected] of cases) {
     const original = { ...payload };
@@ -194,7 +168,7 @@ test("field fill and lock: the node value fills a missing key; a different messa
     if (expected === "INVALID_INPUT") {
       assert.equal(err.code, "INVALID_INPUT", label);
       assert.equal(seen.length, before, "no request");
-      assert.ok(!err.message.includes("P") && !err.message.includes('"N"'), "no value in the message");
+      assert.ok(!err.message.includes('"N"'), "no value in the message");
       assert.match(err.message, /TableName/);
     } else {
       assert.equal(err, undefined, label);
@@ -205,18 +179,7 @@ test("field fill and lock: the node value fills a missing key; a different messa
   }
 });
 
-test("a resource field that is set and is not a string is INVALID_CONFIG; no request, the message cannot choose", async () => {
-  let requests = 0;
-  behaviour = async () => (requests++, {});
-  for (const table of [5, 0, false, true, {}, ["T"]]) {
-    const node = make({ aws: "c", operation: "op", table });
-    const { err } = await send(node, { payload: { TableName: "P" } });
-    assert.equal(err.code, "INVALID_CONFIG", JSON.stringify(table));
-    assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "INVALID_CONFIG" });
-  }
-  assert.equal(requests, 0);
-});
-
+// Fake: getters and setters on the message are inputs that only a Function node builds; the fake counts requests.
 test("an input that cannot be read (a getter or a setter on the path or in the input) is INVALID_INPUT before the client is used", async () => {
   let requests = 0;
   behaviour = async () => (requests++, {});
@@ -241,6 +204,7 @@ test("an input that cannot be read (a getter or a setter on the path or in the i
   assert.equal(requests, 0);
 });
 
+// Fake: a client that fails with a forged multi-line code on demand; no AWS backend returns one.
 test("the debug line logs an outcome code only when it looks like a code; Catch gets the code as it is", async () => {
   const code = "SENTINEL\nforged line";
   behaviour = async () => {
@@ -253,19 +217,18 @@ test("the debug line logs an outcome code only when it looks like a code; Catch 
   assert.ok(node.logs.every((l) => !l.includes("SENTINEL")));
 });
 
-test("inProp and outProp: the input and the result use a msg property path", async () => {
+// Kept rows: no real test reaches them. S7 (msg.req, a new out.res) and the runtime test "Read from and Write to" cover
+// the rest.
+test("inProp and outProp: nested and index paths, the defaults, an absent property, a text input", async () => {
   behaviour = async (command) => ({ echoed: command.input });
   const cfg = { aws: "c", operation: "op" };
   // [config, msg, where the result is, the input that the client got]
   const cases = [
-    [{ inProp: "req", outProp: "res" }, { req: { K: 1 }, payload: "keep" }, (m) => m.res, { K: 1 }],
     [{ inProp: "a.b", outProp: "x.y" }, { a: { b: { K: 2 } } }, (m) => m.x.y, { K: 2 }],
     [{ inProp: "a[0]" }, { a: [{ K: 3 }] }, (m) => m.payload, { K: 3 }],
-    [{ inProp: "msg.req" }, { req: { K: 4 } }, (m) => m.payload, { K: 4 }],
     [{ inProp: "", outProp: null }, { payload: { K: 5 } }, (m) => m.payload, { K: 5 }], // the defaults
     [{ inProp: "gone" }, {}, (m) => m.payload, {}], // an absent property is an empty input
     [{ inProp: "gone.deeper" }, {}, (m) => m.payload, {}], // also when a parent is absent
-    [{ outProp: "a.b.c" }, { payload: {} }, (m) => m.a.b.c, {}], // missing parents are created
   ];
   for (const [config, msg, result, input] of cases) {
     const { sent, err } = await send(make({ ...cfg, ...config }), msg);
@@ -318,6 +281,8 @@ test("toAwsNodeError: code order for what the SDK and the runtime throw", () => 
   }
 });
 
+// Fake: counts the node.status() calls; comms and the editor show only the last status. S8 shows a status set by
+// INVALID_INPUT and cleared by a success on the canvas.
 test("status: only on a code change, cleared by the first success; a latched error is announced once", async () => {
   const node = make({ aws: "c", operation: "op" });
   const run = async (fn) => {
@@ -347,8 +312,6 @@ test("status: only on a code change, cleared by the first success; a latched err
     {},
     { fill: "red", shape: "ring", text: "B" },
   ]);
-  await send(node, { payload: 0 }); // INVALID_INPUT is an error code too
-  assert.deepEqual(node.statuses.at(-1), { fill: "red", shape: "ring", text: "INVALID_INPUT" });
   // A latched startup error is announced once, not per message.
   const latched = make({ aws: "ghost", operation: "op" });
   assert.deepEqual(latched.statuses, [{ fill: "red", shape: "ring", text: "NO_CONFIG" }]);

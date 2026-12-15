@@ -230,6 +230,10 @@ const invalidCases = [
     /profile refers to an environment variable that is not set/,
   ],
   ["table as a number", {}, { table: 5 }, "INVALID_CONFIG", []],
+  ["table 0", {}, { table: 0 }, "INVALID_CONFIG", []],
+  ["table false", {}, { table: false }, "INVALID_CONFIG", []],
+  ["table as an object", {}, { table: {} }, "INVALID_CONFIG", []],
+  ["table as an array", {}, { table: ["t"] }, "INVALID_CONFIG", []],
   ["timeout text", {}, { timeout: "soon" }, "INVALID_CONFIG", []],
   ["unknown operation", {}, { operation: "nope" }, "INVALID_CONFIG", []],
   ["operation named like an Object.prototype member", {}, { operation: "toString" }, "INVALID_CONFIG", []],
@@ -240,6 +244,7 @@ const invalidCases = [
   ["queueLimit negative", {}, { queueLimit: "-1" }, "INVALID_CONFIG", []],
   ["no config node selected (blank)", null, { aws: "" }, "NO_CONFIG", []],
   ["config node id that does not exist", null, { aws: "ghostCfg" }, "NO_CONFIG", []],
+  ["config node of another type", { type: "tls-config", credentials: {} }, {}, "NO_CONFIG", []], // an imported flow
   ["validate hook throws AwsNodeError", {}, { type: "aws3-test-service", operation: "badHook" }, "INVALID_CONFIG", []],
   [
     "validate hook throws plain Error",

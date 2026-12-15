@@ -48,6 +48,13 @@ const debug = (id, complete, y = 60) => ({
   y,
 });
 
+// What every screenshot needs: no toast over the canvas, and the whole flow in view.
+async function frame(page) {
+  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
+  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0));
+}
+const catcher = (to, y = 150) => ({ id: "catch", type: "catch", z: E.TAB.id, scope: null, x: 450, y, wires: [[to]] });
+
 test("S1: set up and run a put and a get from the editor", async ({ page }) => {
   const table = await t.createTable({
     TableName: t.name("flow"),
@@ -91,8 +98,7 @@ test("S1: set up and run a put and a get from the editor", async ({ page }) => {
   await expect(E.debugMessages(page)).toHaveCount(1);
   await expect(E.debugMessages(page).first()).toContainText("7");
   await expect(E.statusLabel(page, "put")).toHaveText(""); // no error: no status
-  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
-  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0)); // the whole flow is in view
+  await frame(page);
   await page.screenshot({ path: `${E.SHOTS}/flows-put-get.png` });
 });
 
@@ -136,8 +142,7 @@ test('S3: Parse JSON from the dialog, and an imported text "false" is repaired b
   await expect(E.debugMessages(page)).toHaveCount(3);
   await expect(E.debugMessages(page).last()).toContainText(/Object\s*\{ a: 1 \}/); // the parsed object, not text
   await expect(E.statusLabel(page, "get")).toHaveText("");
-  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
-  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0)); // the whole flow is in view
+  await frame(page);
   await page.screenshot({ path: `${E.SHOTS}/flows-parse-json.png` });
 });
 
@@ -156,7 +161,7 @@ test("S4: an error shows as a status on the canvas and in Catch, and the status 
     cfg(),
     inject("inj", { Key: { id: "none" } }, "get"),
     E.service("aws3-dynamodb", "get", { operation: "get", table: missing, wires: [["out"]], x: 450, y: 60 }),
-    { id: "catch", type: "catch", z: E.TAB.id, scope: null, x: 450, y: 150, wires: [["err"]] },
+    catcher("err"),
     debug("out", "payload"),
     debug("err", "error.code", 150),
     E.service("aws3-dynamodb", "bad", { operation: "get", timeout: "0", y: 250 }), // an imported flow: INVALID_CONFIG
@@ -168,8 +173,7 @@ test("S4: an error shows as a status on the canvas and in Catch, and the status 
   await expect(E.statusLabel(page, "get")).toHaveText("ResourceNotFoundException");
   await expect(E.debugMessages(page)).toHaveCount(1);
   await expect(E.debugMessages(page).first()).toContainText("ResourceNotFoundException");
-  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
-  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0)); // the whole flow is in view
+  await frame(page);
   await page.screenshot({ path: `${E.SHOTS}/flows-error-status.png` });
 
   // Node-RED asks to confirm a deploy with an invalid node: delete it, its status was the check.
@@ -188,13 +192,6 @@ test("S4: an error shows as a status on the canvas and in Catch, and the status 
   await expect(E.debugMessages(page).last()).not.toContainText("ResourceNotFoundException");
   await expect(E.statusLabel(page, "get")).toHaveText("");
 });
-
-// What every screenshot needs: no toast over the canvas, and the whole flow in view.
-async function frame(page) {
-  await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
-  await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0));
-}
-const catcher = (to, y = 150) => ({ id: "catch", type: "catch", z: E.TAB.id, scope: null, x: 450, y, wires: [[to]] });
 
 test("S2: Query with All pages shows the full count, and a Max pages below the page count fails with PAGE_LIMIT", async ({
   page,
@@ -327,6 +324,97 @@ test("S6: keys typed in a new config node and in a service node persist (not the
   await expect(E.statusLabel(page, "ddb")).toHaveText("");
   await frame(page);
   await page.screenshot({ path: `${E.SHOTS}/flows-keys-persist.png` });
+});
+
+test("S7: an S3 putObject then a getObject from the editor: a Buffer in Debug, and a small Max size fails with TOO_LARGE", async ({
+  page,
+}) => {
+  const bucket = await t.createBucket(t.name("flow-s3"));
+  const obj = { bucket, key: "e2e.txt" };
+  await nr.deploy([
+    E.TAB,
+    cfg(),
+    // The put reads msg.req; the first get has no msg.payload at all, the second a null one: both are an empty input.
+    { ...inject("injPut", {}, "put"), props: [{ p: "req", v: JSON.stringify({ Body: "hello e2e" }), vt: "json" }] },
+    E.service("aws3-s3", "put", { operation: "putObject", ...obj, wires: [["putOut"]], x: 450, y: 60 }),
+    debug("putOut", "payload.ETag"),
+    { ...inject("injGet", {}, "get"), props: [], y: 150 },
+    E.service("aws3-s3", "get", { operation: "getObject", ...obj, wires: [["out"]], x: 450, y: 150 }),
+    debug("out", "out.res.Body", 150),
+    { ...inject("injSmall", null, "small"), y: 240 },
+    E.service("aws3-s3", "small", { operation: "getObject", ...obj, wires: [["out"]], x: 450, y: 240 }),
+    catcher("err", 330),
+    debug("err", "error.code", 330),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "put");
+  await E.setTyped(page, `#${P}-inProp`, "msg.req"); // Read from, with the msg. prefix that a user can type
+  await E.closeDialog(page);
+  await E.openNode(page, "get");
+  await E.setTyped(page, `#${P}-outProp`, "out.res"); // Write to: msg.out does not exist yet
+  await E.closeDialog(page);
+  await E.openNode(page, "small");
+  await E.setField(page, `#${P}-maxSize`, "5"); // bytes: the object has 9
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+
+  await E.openDebug(page);
+  await E.clickInject(page, "injPut");
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  await E.clickInject(page, "injGet");
+  await expect(E.debugMessages(page)).toHaveCount(2);
+  await expect(E.debugMessages(page).last()).toContainText("msg.out.res.Body : buffer[9]");
+  await E.clickInject(page, "injSmall");
+  await expect(E.statusLabel(page, "small")).toHaveText("TOO_LARGE");
+  await expect(E.debugMessages(page)).toHaveCount(3);
+  await expect(E.debugMessages(page).last()).toContainText("TOO_LARGE"); // Catch: msg.error.code
+  for (const id of ["put", "get"]) await expect(E.statusLabel(page, id)).toHaveText("");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-s3-put-get.png` });
+});
+
+test("S8: with Override off, a message that names another table fails with INVALID_INPUT, as a text payload does; a success clears the status", async ({
+  page,
+}) => {
+  const table = await t.createTable({
+    TableName: t.name("flow-lock"),
+    KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+  });
+  const other = t.name("flow-lock-other"); // never created: a request would fail with ResourceNotFoundException
+  await nr.deploy([
+    E.TAB,
+    cfg(),
+    inject("injOther", { Key: { id: "x" }, TableName: other }, "get"),
+    { ...inject("injOk", { Key: { id: "x" } }, "get"), y: 150 },
+    { ...inject("injText", "text", "get"), y: 240 },
+    E.service("aws3-dynamodb", "get", { operation: "get", wires: [["out"]], x: 450, y: 150 }),
+    debug("out", "payload"),
+    catcher("err", 330),
+    debug("err", "error.code", 330),
+  ]);
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, "get");
+  await E.setField(page, `#${P}-table`, table);
+  await expect(page.locator(`#${P}-allowOverride`)).not.toBeChecked(); // Override is off by default
+  await E.closeDialog(page);
+  await E.deployFromEditor(page, nr);
+
+  await E.openDebug(page);
+  await E.clickInject(page, "injOther");
+  await expect(E.statusLabel(page, "get")).toHaveText("INVALID_INPUT");
+  await expect(E.debugMessages(page)).toHaveCount(1);
+  await expect(E.debugMessages(page).last()).toContainText("INVALID_INPUT"); // Catch: msg.error.code
+  await E.clickInject(page, "injOk"); // the table of the node: a get of a missing key succeeds
+  await expect(E.debugMessages(page)).toHaveCount(2);
+  await expect(E.debugMessages(page).last()).toContainText(/Object\s*\{ empty \}/);
+  await expect(E.statusLabel(page, "get")).toHaveText(""); // the success clears the status, with no deploy
+  await E.clickInject(page, "injText");
+  await expect(E.statusLabel(page, "get")).toHaveText("INVALID_INPUT");
+  await expect(E.debugMessages(page)).toHaveCount(3);
+  await expect(E.debugMessages(page).last()).toContainText("INVALID_INPUT");
+  await frame(page);
+  await page.screenshot({ path: `${E.SHOTS}/flows-override-off.png` });
 });
 
 // Menu > Import > Examples: pick a shipped example in the tree of the real Import dialog and import it.
