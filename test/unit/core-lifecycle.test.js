@@ -43,6 +43,7 @@ const ignoresSignal = async () => {
   await once(new EventEmitter(), "never"); // a fake client that never settles
 };
 
+// Fake: a client that never settles and ignores its signal; the fake also counts the deadline timers.
 test("timeout: TIMEOUT even when the call ignores the signal; no timer left; signal aborted with reason", async () => {
   const timers = new Set();
   const { setTimeout: st, clearTimeout: ct } = globalThis;
@@ -76,6 +77,7 @@ test("timeout: TIMEOUT even when the call ignores the signal; no timer left; sig
   }
 });
 
+// Fake: a client that fails on demand just before or at the deadline.
 test("timeout vs other errors: a failure before the deadline keeps its rules; AbortError at the deadline is TIMEOUT", async () => {
   const node = make({ aws: "c", operation: "op", timeout: "1" });
   const own = new AwsNodeError("PARSE_ERROR", "static");
@@ -109,6 +111,7 @@ test("timeout vs other errors: a failure before the deadline keeps its rules; Ab
   assert.equal(partial.sent.length, 0, "no partial result is sent");
 });
 
+// Fake: a close window: the client settles after the close, at a moment the test chooses.
 test("close first: in-flight settles with done() only; no send, no status, no Catch; late call ignored", async () => {
   const unhandled = [];
   const onUnhandled = (e) => unhandled.push(e);
@@ -148,6 +151,7 @@ test("close first: in-flight settles with done() only; no send, no status, no Ca
   }
 });
 
+// Fake: a close window: the work has settled in a microtask before the close runs.
 test("close first beats a success and an AwsNodeError that settle in the close window", async () => {
   for (const outcome of [
     async () => ({ ok: 1 }),
@@ -166,6 +170,7 @@ test("close first beats a success and an AwsNodeError that settle in the close w
   }
 });
 
+// Fake: counts destroy() calls of the raw and the wrapping clients; Node-RED shows no client.
 test("aws3-config close destroys every raw client once and drops the caches", () => {
   let Ctor;
   const RED = {
@@ -202,6 +207,7 @@ test("aws3-config close destroys every raw client once and drops the caches", ()
   assert.deepEqual(destroyed.length, 2, "no new client was made");
 });
 
+// Fake: a client whose destroy() throws, on demand.
 test("aws3-config close: a destroy() that throws does not leak the other clients", () => {
   let Ctor;
   const warnings = [];
@@ -261,6 +267,7 @@ function held() {
 }
 const msgOf = (n) => ({ payload: { n } });
 
+// Fake: a client that holds each request until the test releases it (race order); counts warnings and debug lines.
 test("queue: maxConcurrent in flight, FIFO wait, QUEUE_FULL for the rest, warn on the change only", async () => {
   const { requests, nth } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: "2", queueLimit: 2 });
@@ -298,6 +305,7 @@ test("queue: maxConcurrent in flight, FIFO wait, QUEUE_FULL for the rest, warn o
   assert.ok(node.logs.some((l) => /^op OK \d+ ms, queued \d+ ms$/.test(l)));
 });
 
+// Fake: a client that holds the first request until the test releases it.
 test("queue: queueLimit 0 fails at once when all slots are busy, with no queue warning", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
@@ -311,6 +319,7 @@ test("queue: queueLimit 0 fails at once when all slots are busy, with no queue w
   assert.deepEqual(node.warnings, []);
 });
 
+// Fake: a held client and a count of the deadline timers in the order they start.
 test("queue: the time limit starts when the message leaves the queue", async () => {
   const { requests, nth } = held();
   const limits = [];
@@ -332,6 +341,7 @@ test("queue: the time limit starts when the message leaves the queue", async () 
   }
 });
 
+// Fake: a close window with one held request and queued messages.
 test("queue: close drops the queued messages with done() only and aborts the one in flight", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 2 });
@@ -347,6 +357,8 @@ test("queue: close drops the queued messages with done() only and aborts the one
   assert.deepEqual(node.statuses, [{}]);
 });
 
+// Kept: region and retry settings of the own client, the nodeId check, and close of every own client: no real test
+// reaches them. The runtime test "per-node credentials" proves the signer and the destroy on node close.
 test("aws3-config: a node with its own credentials gets its own client, destroyed on release and on close", () => {
   let Ctor;
   const RED = {
@@ -398,6 +410,7 @@ test("aws3-config: a node with its own credentials gets its own client, destroye
   assert.equal(destroyed.length, 4);
 });
 
+// Kept: no real test runs a role together with per-node credentials (the runtime role test uses the config keys).
 test("aws3-config: a role wraps the per-node credentials, and the credentials of the config node do not leak", () => {
   let Ctor;
   const RED = {
@@ -430,6 +443,7 @@ test("aws3-config: a role wraps the per-node credentials, and the credentials of
   assert.equal(typeof wrapped.config.credentials, "function", "the role of the config node wraps the own keys");
 });
 
+// Fake: a send() that delivers the message back into the node synchronously (race order).
 test("the slot is free when send() runs: a message sent back into the node is not QUEUE_FULL", async () => {
   impl = async () => ({});
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
@@ -445,6 +459,7 @@ test("the slot is free when send() runs: a message sent back into the node is no
   assert.equal(back.sent.length, 1);
 });
 
+// Fake: a send() that throws, on demand.
 test("send() that throws: one done(err), red status and a debug line with the error code", async () => {
   impl = async () => ({});
   const node = make({ aws: "c", operation: "op" });
@@ -463,6 +478,7 @@ test("send() that throws: one done(err), red status and a debug line with the er
   assert.ok(node.logs.at(-1).startsWith(`op ${code} `), node.logs.at(-1));
 });
 
+// Fake: a close window: the job that the queue starts begins the close.
 test("a close that a queued job begins: the message before it is not sent and ends with done() only", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1 });
@@ -483,6 +499,7 @@ test("a close that a queued job begins: the message before it is not sent and en
   );
 });
 
+// Fake: a send() that throws, on demand.
 test("two send() failures in a row: the red status is not cleared between them", async () => {
   impl = async () => ({});
   const node = make({ aws: "c", operation: "op" });
@@ -493,6 +510,7 @@ test("two send() failures in a row: the red status is not cleared between them",
   assert.deepEqual(node.statuses, [{}, { fill: "red", shape: "ring", text: "AWS_ERROR" }]);
 });
 
+// Fake: race order: a dequeued job sends back into the node at once.
 test("queue warnings stay paired when a dequeued job sends back into the node at once", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 1 });
@@ -518,6 +536,7 @@ test("queue warnings stay paired when a dequeued job sends back into the node at
   await node.handlers.close(false, () => {}); // ends the held jobs and their timers
 });
 
+// Fake: a done() that throws, on demand.
 test("a done() that throws is logged, never an unhandled rejection", async () => {
   impl = async () => ({});
   const node = make({ aws: "c", operation: "op" });
@@ -531,6 +550,7 @@ test("a done() that throws is logged, never an unhandled rejection", async () =>
   assert.deepEqual(node.errors, ["The message could not be delivered."]);
 });
 
+// Fake: a queued done() that throws during the close.
 test("close: a queued done() that throws does not stop the drain or the abort", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1 });
@@ -570,6 +590,7 @@ function newConfig() {
   return { node: new Ctor({ region: "us-east-1" }), warnings };
 }
 
+// Fake: an async validate hook and wrapClient: an author error that no shipped service makes.
 test("an async validate or wrapClient is INVALID_CONFIG, never an unhandled rejection", async () => {
   const unhandled = [];
   const onUnhandled = (e) => unhandled.push(e);
@@ -607,6 +628,7 @@ test("an async validate or wrapClient is INVALID_CONFIG, never an unhandled reje
   }
 });
 
+// Fake: the raw clients are visible only in the process.
 test("aws3-config: each wrapping type has its own raw client; other types share one by class", () => {
   const { node } = newConfig();
   class A {
@@ -620,6 +642,8 @@ test("aws3-config: each wrapping type has its own raw client; other types share 
   assert.equal(node.client({ type: "p1", client: A }), node.client({ type: "p2", client: A }), "shared by class");
 });
 
+// Fake: a config node of another type that has a client() function; no real config node has one (the runtime
+// latching case "config node of another type" fails on the missing client()).
 test("a config node that is not aws3-config is NO_CONFIG", () => {
   const makeWrong = setup(
     { type: "aws3-test", client: class {}, operations: { op: { command: Cmd } } },
@@ -630,6 +654,7 @@ test("a config node that is not aws3-config is NO_CONFIG", () => {
   ]);
 });
 
+// Fake: a config node whose release() throws, on demand.
 test("close: a release() that throws still calls done()", async () => {
   const makeOwn = setup(
     { type: "aws3-test", client: class {}, operations: { op: { command: Cmd } } },
@@ -653,6 +678,7 @@ test("close: a release() that throws still calls done()", async () => {
   assert.equal(node.warnings.length, 1);
 });
 
+// Fake: counts the abort listeners of the signal; visible only in the process.
 test("no listener is left on the signal after a success, and many waiting messages give no listener warning", async () => {
   const warnings = [];
   const onWarning = (w) => warnings.push(w.name);
@@ -672,6 +698,7 @@ test("no listener is left on the signal after a success, and many waiting messag
   }
 });
 
+// Fake: a close window: send() begins the close.
 test("a close that send() begins: the close callback runs after the message has ended", async () => {
   impl = async () => ({});
   const node = make({ aws: "c", operation: "op" });

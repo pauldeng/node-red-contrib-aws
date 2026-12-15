@@ -154,6 +154,7 @@ test(
     const other = await call("scan", { ...scan, TableName: qtbl });
     assert.equal(other.error.code, "INVALID_INPUT");
     assert.ok(!other.error.message.includes(qtbl), "the message names the key, not the value");
+    assert.ok(!other.error.message.includes(tbl), "nor the value of the node");
     assert.match(other.error.message, /TableName/);
     const over = await call("scan", { ...scan, TableName: qtbl }, { node: { allowOverride: true } });
     assert.equal(over.payload.Items.length, 1, "the table of the message wins");
@@ -517,6 +518,11 @@ test("INVALID_INPUT reaches Catch with the original msg", portable, async () => 
     ioDbg("d2"),
     ioInj("i2b", ["st"]),
     ioFn("st", 'node.status({ fill: "blue", shape: "dot", text: "same" });\nreturn msg;', ["d2b"]),
+    // falsy payloads are not an empty input: 0 and "" are INVALID_INPUT too
+    ioInj("i2c", ["f2c"]),
+    ioFn("f2c", "msg.payload = 0;\nreturn msg;", ["get2"]),
+    ioInj("i2d", ["f2d"]),
+    ioFn("f2d", 'msg.payload = "";\nreturn msg;', ["get2"]),
     ioDbg("d2b"),
   ]);
   const seen = nr.waitForDebug((d) => d.id === "d2");
@@ -526,6 +532,16 @@ test("INVALID_INPUT reaches Catch with the original msg", portable, async () => 
   assert.equal(msg.error.source.id, "get2");
   assert.deepEqual(msg.payload, [1, 2]);
   assert.equal(msg.keep, "me");
+  for (const [inj, payload] of [
+    ["i2c", 0],
+    ["i2d", ""],
+  ]) {
+    const caught = nr.waitForDebug((d) => d.id === "d2");
+    await nr.inject(inj);
+    const got = (await caught).msg;
+    assert.equal(got.error.code, "INVALID_INPUT");
+    assert.equal(got.payload, payload);
+  }
 
   // Test kit regression: the same status of the same node twice. Node-RED retains the first and replays it to a new
   // subscription; the first waiter on "st" must wait for the second, not resolve on that replay. The status comes

@@ -51,6 +51,7 @@
     "lib/",
     "test-kit/",
     "templates/",
+    "examples/",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

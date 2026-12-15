@@ -39,9 +39,10 @@ const CONTENT = {
       "nodes/aws3-config.js",
       "nodes/aws3-config.html",
       "templates/service-node.html",
+      "examples/01-aws-config.json",
     ],
     allowed:
-      /^(index\.js|lib\/[\w-]+\.js|test-kit\/[\w-]+\.m?js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html)$/,
+      /^(index\.js|lib\/[\w-]+\.js|test-kit\/[\w-]+\.m?js|nodes\/aws3-config\.(js|html)|templates\/service-node\.html|examples\/[\w-]+\.json)$/,
   },
   dynamodb: {
     required: [

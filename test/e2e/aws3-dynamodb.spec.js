@@ -93,25 +93,16 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   await E.closeDialog(page, { save: false });
 });
 
-for (const text of ["false", "true"]) {
-  test(`checkbox pitfall: a saved string "${text}" opens unchecked and saves as the boolean false`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(ddb({ operation: "query", allPages: text, maxPages: "5" })));
-    await E.gotoEditor(page, nr);
-    // The saved state is not valid: allPages must be a boolean.
-    expect(await E.nodeState(page, "ddb1")).toMatchObject({ valid: false, errors: ["allPages"], badge: true });
-    await E.openNode(page, "ddb1");
-    await expect(page.locator(`#${P}-allPages`)).not.toBeChecked(); // Node-RED alone would check it
-    await E.expectRows(page, P, { allPages: true, maxPages: false });
-    await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-    await E.closeDialog(page);
-    expect(await page.evaluate(() => RED.nodes.node("ddb1").allPages)).toBe(false);
-    expect(await E.nodeState(page, "ddb1")).toMatchObject({ valid: true, errors: [], badge: false });
-    await E.deployFromEditor(page, nr);
-    expect((await E.savedFlow(nr, "ddb1")).allPages).toBe(false);
+test('checkbox pitfall: a saved string "false" or "true" opens unchecked and saves as the boolean false', async ({
+  page,
+}) => {
+  await E.checkCheckboxText(page, nr, {
+    type: "aws3-dynamodb",
+    props: { operation: "query", maxPages: "5" },
+    prop: "allPages",
+    check: (page) => E.expectRows(page, P, { allPages: true, maxPages: false }),
   });
-}
+});
 
 test("per-operation rows: each operation shows only the fields it uses", async ({ page }) => {
   await nr.deploy(flowOf(ddb({ operation: "get" })));
@@ -375,32 +366,17 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
       await E.openNode(page, "ddb1");
       await E.expectRows(page, P, { table: true, allPages: true, maxPages: true, timeout: true });
       await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
-      await E.assertNoOverflow(page);
       await E.screenshotTabs(page, `aws3-dynamodb-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false });
     }
   }
 });
 
-for (const [name, props] of [
-  ["no operation", {}],
-  ["unknown operation", { operation: "noSuchOperation" }],
-  ["operation null", { operation: null }],
-  ["operation that is not a string", { operation: 5 }],
-  ["operation that is an array", { operation: ["get"] }],
-]) {
-  test(`imported node with ${name}: the open dialog shows the error and a chosen operation clears it`, async ({
-    page,
-  }) => {
-    await nr.deploy(flowOf(ddb(props)));
-    await E.gotoEditor(page, nr);
-    await E.openNode(page, "ddb1");
-    await E.hasError(page, `#${P}-operation`);
-    await expect(page.locator(`#${P}-operation`)).toHaveValue(""); // no option is selected
-    await E.selectOption(page, `#${P}-operation`, "get");
-    await E.noError(page, `#${P}-operation`);
-  });
-}
+test("imported nodes with no, an unknown, a null, a number or an array operation: the open dialog shows the error and a chosen operation clears it", async ({
+  page,
+}) => {
+  await E.checkImportedOperation(page, nr, { type: "aws3-dynamodb", operation: "get" });
+});
 
 test("Credentials From the AWS node: one line names the credential mode of the selected config node", async ({
   page,

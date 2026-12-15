@@ -333,6 +333,54 @@ async function checkCredentialHint(page, nr, type, cls) {
   await closeDialog(page, { save: false });
 }
 
+// Checkbox pitfall: a node saved with the string "false" or "true" in a checkbox property is invalid; its dialog opens
+// unchecked with no error (Node-RED alone would check it), and a save stores the boolean false. One deploy for both
+// strings. `check(page)` adds assertions in the open dialog.
+async function checkCheckboxText(page, nr, { type, props, prop, check }) {
+  const ids = ["false", "true"].map((text) => [text, `${prop}Text${text}`]);
+  await nr.deploy([TAB, { ...CONFIG }, ...ids.map(([text, id]) => service(type, id, { ...props, [prop]: text }))]);
+  await gotoEditor(page, nr);
+  for (const [, id] of ids) {
+    expect(await nodeState(page, id)).toMatchObject({ valid: false, errors: [prop], badge: true });
+    await openNode(page, id);
+    await expect(page.locator(`#node-input-${prop}`)).not.toBeChecked();
+    await check?.(page);
+    await expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
+    await closeDialog(page);
+    expect(await page.evaluate(([id, prop]) => RED.nodes.node(id)[prop], [id, prop])).toBe(false);
+    expect(await nodeState(page, id)).toMatchObject({ valid: true, errors: [], badge: false });
+  }
+  await deployFromEditor(page, nr);
+  for (const [, id] of ids) expect((await savedFlow(nr, id))[prop]).toBe(false);
+}
+
+// Imported nodes with no, an unknown, a null, a number or an array operation: the open dialog shows the error on
+// Operation with no option selected, and choosing `operation` clears it. One deploy for the five nodes.
+async function checkImportedOperation(page, nr, { type, props = {}, operation }) {
+  const cases = [
+    ["no operation", {}],
+    ["unknown operation", { operation: "noSuchOperation" }],
+    ["operation null", { operation: null }],
+    ["operation that is not a string", { operation: 5 }],
+    ["operation that is an array", { operation: [operation] }],
+  ].map(([name, op], i) => ({
+    name,
+    id: `importedOp${i}`,
+    node: service(type, `importedOp${i}`, { ...props, ...op }),
+  }));
+  await nr.deploy([TAB, { ...CONFIG }, ...cases.map((c) => c.node)]);
+  await gotoEditor(page, nr);
+  const select = "#node-input-operation";
+  for (const { name, id } of cases) {
+    await openNode(page, id);
+    await expect(page.locator(select), name).toHaveClass(/input-error/);
+    await expect(page.locator(select), `${name}: no option is selected`).toHaveValue("");
+    await selectOption(page, select, operation);
+    await expect(page.locator(select), name).not.toHaveClass(/input-error/);
+    await closeDialog(page, { save: false });
+  }
+}
+
 // Expect each listed row control visible (true) or hidden (false).
 async function expectRows(page, prefix, rows) {
   for (const [prop, shown] of Object.entries(rows)) {
@@ -536,6 +584,8 @@ module.exports = {
   setTyped,
   checkCoreSettings,
   checkCredentialHint,
+  checkCheckboxText,
+  checkImportedOperation,
   hasError,
   noError,
   nodeState,

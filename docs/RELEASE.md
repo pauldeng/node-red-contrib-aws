@@ -128,7 +128,7 @@ After the first release from CI succeeds:
 
 ## 6. Later releases
 
-1. Change the version in the four `package.json` files to the same new version. Change the peer range in the three service packages if the new core version needs it. Also change the core peer range and the core devDependency of `packages/example`, which is not released. Otherwise npm installs the old core from the registry for the example, and its tests run against the old core. Update `package-lock.json` with `npm install --package-lock-only`.
+1. Change the version in the four `package.json` files to the same new version. Change the peer range in the three service packages if the new core version needs it. `packages/example` is not released. Also change its core peer range and its core devDependency. Otherwise npm installs the old core from the registry for the example, and its tests run against the old core. Update `package-lock.json` with `npm install --package-lock-only`.
 2. Update the four CHANGELOG files. Write the date of the release in the headings.
 3. Make a pull request. Merge it after CI passes.
 4. Run the local verification (section 2) on `main`.
@@ -144,7 +144,7 @@ The Flow Library does not publish automatically. Submit each package one time:
 1. Open <https://flows.nodered.org/add/node>.
 2. Enter the package name.
 3. Do this for the four packages.
-4. Look at the scorecard of each package. The core package has no example flow, because it has only the configuration node.
+4. Look at the scorecard of each package. The example flow of the core package has only a configuration node and a comment, because the operations are in the service packages.
 
 For a later version, use the refresh link on the page of the package in the Flow Library. You must be logged in.
 
