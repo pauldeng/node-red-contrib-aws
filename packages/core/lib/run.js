@@ -202,7 +202,7 @@ function registerService(RED, spec) {
     let full = false; // true from the first full queue until the queue is empty again: warn on the change only
 
     const markFull = () => {
-      if (full || queued() === 0) return; // a reject with queueLimit 0 queues nothing
+      if (full) return;
       full = true;
       node.warn("The queue is full. New messages fail with QUEUE_FULL.");
     };
@@ -347,8 +347,7 @@ function registerService(RED, spec) {
         queue.push(job);
         if (queued() === svc.queueLimit) markFull();
       } else {
-        markFull();
-        reject(new AwsNodeError("QUEUE_FULL", "Too many messages are waiting"));
+        reject(new AwsNodeError("QUEUE_FULL", "Too many messages are waiting")); // a full queue warned when it filled
       }
       await untilSettled(job);
     });

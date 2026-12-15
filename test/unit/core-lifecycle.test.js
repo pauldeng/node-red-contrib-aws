@@ -298,7 +298,7 @@ test("queue: maxConcurrent in flight, FIFO wait, QUEUE_FULL for the rest, warn o
   assert.ok(node.logs.some((l) => /^op OK \d+ ms, queued \d+ ms$/.test(l)));
 });
 
-test("queue: queueLimit 0 fails at once when all slots are busy", async () => {
+test("queue: queueLimit 0 fails at once when all slots are busy, with no queue warning", async () => {
   const { requests } = held();
   const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
   const one = start(node, msgOf(1));
@@ -308,6 +308,7 @@ test("queue: queueLimit 0 fails at once when all slots are busy", async () => {
   requests[0].release();
   await one.run;
   assert.deepEqual(one.calls, [[]]);
+  assert.deepEqual(node.warnings, []);
 });
 
 test("queue: the time limit starts when the message leaves the queue", async () => {
@@ -427,16 +428,6 @@ test("aws3-config: a role wraps the per-node credentials, and the credentials of
   const role = "arn:aws:iam::123456789012:role/r";
   const wrapped = new Ctor({ ...cfg, roleArn: role }).client(spec, { nodeId: "n3", credentials: keys });
   assert.equal(typeof wrapped.config.credentials, "function", "the role of the config node wraps the own keys");
-});
-
-test("queueLimit 0: a reject does not warn about a full or an empty queue", async () => {
-  const { requests } = held();
-  const node = make({ aws: "c", operation: "op", maxConcurrent: 1, queueLimit: 0 });
-  const one = start(node, msgOf(1));
-  await start(node, msgOf(2)).run;
-  requests[0].release();
-  await one.run;
-  assert.deepEqual(node.warnings, []);
 });
 
 test("the slot is free when send() runs: a message sent back into the node is not QUEUE_FULL", async () => {
