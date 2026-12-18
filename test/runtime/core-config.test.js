@@ -496,7 +496,8 @@ const post = async (rig, body, { headers, raw, stream } = {}) => {
     duplex: "half",
     signal: AbortSignal.timeout(20_000),
   });
-  return { status: res.status, headers: res.headers, body: await res.json() };
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null };
 };
 const stsXml = (inner) =>
   `<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">${inner}</GetCallerIdentityResponse>`;
@@ -873,6 +874,12 @@ test("test connection: rejects other content types, a foreign Origin, a big or u
   ];
   for (const [label, pending, status, code] of cases) {
     const res = await pending;
+    // Node-RED 5.0.12 and later reject a foreign Origin before the route, with an empty 403. Earlier versions do not:
+    // then the route rejects it.
+    if (code === "BAD_ORIGIN" && res.body === null) {
+      assert.equal(res.status, 403, label);
+      continue;
+    }
     assert.deepEqual(
       [res.status, res.body.code, res.body.ok, res.headers.get("cache-control")],
       [status, code, false, "no-store"],

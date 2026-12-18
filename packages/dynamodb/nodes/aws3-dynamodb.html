@@ -262,11 +262,18 @@
       </div>
       <div class="form-row">
         <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-        <select id="node-input-operation"></select>
+        <select id="node-input-operation" style="width: 70%"></select>
       </div>
       <div class="form-row aws3-dynamodb-table">
         <label for="node-input-table"><i class="fa fa-table"></i> Table</label>
         <input type="text" id="node-input-table" placeholder="table name" />
+      </div>
+      <div class="form-row aws3-dynamodb-table">
+        <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
+        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
+          <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
+          <span>A message can use a different table.</span>
+        </span>
       </div>
       <div class="form-row aws3-dynamodb-allpages">
         <label for="node-input-allPages"><i class="fa fa-files-o"></i> All pages</label>
@@ -287,13 +294,6 @@
           style="width: 80px"
         />
         pages (1–1000)
-      </div>
-      <div class="form-row aws3-dynamodb-table">
-        <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
-        <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
-          <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
-          <span>A message can use a different table.</span>
-        </span>
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>

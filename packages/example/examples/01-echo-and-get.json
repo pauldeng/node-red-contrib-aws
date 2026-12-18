@@ -7,7 +7,7 @@
     "z": "ex-tab",
     "name": "Read first",
     "info": "The Example node is a template with a stand-in client. It needs no AWS account and no credentials.\n\nClick Echo: the Result Debug node shows `msg.payload.Message`.\n\nClick Get item: the Result Debug node shows `msg.payload.Item` of `item-01`.\n\nClick Missing item: the operation fails with `ItemNotFoundException`. If an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
-    "x": 150,
+    "x": 140,
     "y": 40,
     "wires": []
   },
@@ -36,7 +36,7 @@
     "aws": "ex-cfg",
     "operation": "echo",
     "timeout": 30,
-    "x": 330,
+    "x": 360,
     "y": 100,
     "wires": [["ex-debug"]]
   },
@@ -53,7 +53,7 @@
     "topic": "",
     "payload": "{}",
     "payloadType": "json",
-    "x": 130,
+    "x": 140,
     "y": 160,
     "wires": [["ex-get"]]
   },
@@ -66,7 +66,7 @@
     "operation": "getItem",
     "itemId": "item-01",
     "timeout": 30,
-    "x": 330,
+    "x": 370,
     "y": 160,
     "wires": [["ex-debug"]]
   },
@@ -83,7 +83,7 @@
     "topic": "",
     "payload": "{\"ItemId\":\"no-such-item\"}",
     "payloadType": "json",
-    "x": 140,
+    "x": 150,
     "y": 220,
     "wires": [["ex-get-any"]]
   },

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The README has a Security section. It links to Your Responsibilities in `SECURITY.md`: what the user must do for a secure setup.
+- AWS SDK 3.1194.0.
+- With an Endpoint of `localhost` or a host name without a dot (for example `http://localhost:4566`, or MinIO at `http://minio:9000` in Docker), the bucket goes in the path of the URL. Before, these failed: the SDK put the bucket in the host name, which does not resolve. Other endpoints and AWS S3 do not change.
+- The help and the README recommend SSE-KMS and warn that `SSECustomerKey` (SSE-C) in a message can show in Debug nodes and logs.
+- The dialog: the Operation select has the width of the other fields, and the ports have labels.
+- `listObjectsV2` with All pages and a `Delimiter` fails with `INVALID_INPUT`. Before, it returned no `CommonPrefixes` and lost the folders without an error.
+- Max pages shows and is checked only with All pages on. A saved Max pages that is not valid no longer blocks reading one page.
+- The example `01-list-buckets` and the help of `listBuckets` say how to set the region and the input.
+
 ## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0.

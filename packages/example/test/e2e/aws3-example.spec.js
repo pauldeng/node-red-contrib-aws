@@ -19,8 +19,6 @@ const FLOW = [
     aws: "cfg",
     operation: "getItem",
     itemId: "item-01",
-    x: 200,
-    y: 80,
     wires: [[]],
   },
   // Saved with Override on, as an imported flow can be: the dialog must show the Override row, so the user can clear it.
@@ -32,8 +30,6 @@ const FLOW = [
     operation: "putItem",
     storeId: "store-a",
     allowOverride: true,
-    x: 200,
-    y: 160,
     wires: [[]],
   },
 ];

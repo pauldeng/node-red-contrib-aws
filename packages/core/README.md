@@ -47,13 +47,17 @@ The node stores the region, an optional endpoint, the credentials, and the retry
 
 ## API for service package authors
 
-The package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. The subpath `@pauldeng/node-red-contrib-aws/test-kit` has test helpers for service packages: `startNodeRed`, `isolatedEnv`, `loadEditorDef`, and `checkService`. The template `templates/service-node.html` is the start of the editor part. The command `node-red-aws-check` checks a service package. Start from the template [packages/example](https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/example) and read its [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/packages/example/GUIDE.md).
+The package exports `registerService`, `API_VERSION`, `AwsNodeError`, `normalize`, and `parseNumber`. The subpath `@pauldeng/node-red-contrib-aws/test-kit` has test helpers for service packages: `startNodeRed`, `isolatedEnv`, `loadEditorDef`, `checkService`, `startLocalStack`, `LOCALSTACK_IMAGE`, `selectMode`, `childEnv`, `skipReason`, and `SKIP_MESSAGE`. The template `templates/service-node.html` is the start of the editor part. The command `node-red-aws-check` checks a service package. Start from the template [packages/example](https://github.com/pauldeng/node-red-contrib-aws/tree/main/packages/example) and read its [service package guide](https://github.com/pauldeng/node-red-contrib-aws/blob/main/packages/example/GUIDE.md).
 
 ## Documentation
 
 - [Root README](https://github.com/pauldeng/node-red-contrib-aws/blob/main/README.md)
 - [Architecture](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/ARCHITECTURE.md)
 - [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md)
+
+## Security
+
+You are responsible for a secure setup: least-privilege AWS credentials, `adminAuth` and HTTPS for the editor, `credentialSecret` for the stored credentials, and no secret data in Debug nodes of production flows. Read [Your Responsibilities](https://github.com/pauldeng/node-red-contrib-aws/blob/main/SECURITY.md#your-responsibilities) before you use it in production.
 
 ## License
 

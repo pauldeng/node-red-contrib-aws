@@ -99,8 +99,10 @@
         maxPages: {
           value: 10,
           validate: function (v) {
-            // Same rule as maxPagesOf in nodes/aws3-s3.js: an integer from 1 to 100.
-            if (!uses(operationOf(this), "maxPages")) return true;
+            // Same rule as maxPagesOf in nodes/aws3-s3.js: an integer from 1 to 100, checked only with All pages, so
+            // the hidden row never blocks a deploy. The open dialog wins.
+            var all = $("#node-input-allPages").length ? $("#node-input-allPages").prop("checked") : this.allPages;
+            if (!uses(operationOf(this), "maxPages") || all !== true) return true;
             return integerIn(1, 100)(v);
           },
         },
@@ -149,6 +151,8 @@
       paletteLabel: "s3",
       inputs: 1,
       outputs: 1,
+      inputLabels: "request",
+      outputLabels: "response",
       icon: "aws3-s3.svg", // nodes/icons/aws3-s3.svg
       label: function () {
         return this.name || (this.operation ? "s3 " + this.operation : "s3");
@@ -209,10 +213,13 @@
           var op = select.val();
           $(".aws3-s3-override").toggle(legacyOverride && uses(op, "bucket"));
           ROWS.forEach(function (row) {
-            $(".aws3-s3-" + row).toggle(uses(op, row));
+            $(".aws3-s3-" + row).toggle(
+              uses(op, row) && (row !== "maxPages" || $("#node-input-allPages").prop("checked")),
+            );
           });
         }
         select.on("change", update);
+        $("#node-input-allPages").on("change", update); // Node-RED validates every field on a change
         update();
         // A saved value that is not valid in the Advanced tab: open that tab, so that the user sees the error. Check the
         // saved value too: a number input shows "" for a saved "bad", and "" is valid (the default).
@@ -275,7 +282,7 @@
       </div>
       <div class="form-row">
         <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-        <select id="node-input-operation"></select>
+        <select id="node-input-operation" style="width: 70%"></select>
       </div>
       <div class="form-row aws3-s3-bucket">
         <label for="node-input-bucket"><i class="fa fa-folder-o"></i> Bucket</label>
@@ -413,12 +420,15 @@ Requires the core package `@pauldeng/node-red-contrib-aws`. It has the AWS confi
 
 #### Operations
 
-- `listBuckets` - Lists the buckets of the account. No input.
+- `listBuckets` - Lists the buckets of the account. The input is an empty object `{}`.
 - `createBucket` - Creates a bucket. Input Bucket (the field, required). Refer to [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html).
 - `putObject` - Writes an object. Input Bucket (the field, required), Key (the field), Body (string or Buffer), and the other keys of the API. Refer to [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html).
 - `getObject` - Reads an object. Input Bucket (the field, required), Key (the field). `Body` is the whole object, so Max size limits it. Refer to [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).
 - `deleteObject` - Deletes an object. Input Bucket (the field, required), Key (the field). Refer to [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html).
 - `listObjectsV2` - Lists the objects of a bucket. Input Bucket (the field, required), Prefix (the field), ContinuationToken (optional). Refer to [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+
+> [!WARNING]
+> Prefer SSE-KMS to encrypt objects: turn on default encryption with a KMS key on the bucket, or send `ServerSideEncryption: "aws:kms"` and `SSEKMSKeyId`. The key stays in AWS, and the key ID is not secret. The node accepts `SSECustomerKey` (SSE-C) in the message, but the key is then in the message: Debug nodes, the Debug sidebar, and logs can show it, and anyone with the key and read access to the bucket can read the objects.
 
 #### Max size (getObject)
 
@@ -432,7 +442,7 @@ Example: set Max size to `52428800` to read objects of up to 50 MiB (50 x 104857
 
 If the All pages field is off, the node reads one page. The output is the response of AWS. A page has up to 1000 keys. If `IsTruncated` is `true`, there are more pages.
 
-If the All pages field is on, the node reads the pages one after the other, up to Max pages. The output is `{ Contents, KeyCount, IsTruncated: false }`, with all objects in one message. If there are more pages than Max pages, the message fails with `PAGE_LIMIT`.
+If the All pages field is on, the node reads the pages one after the other, up to Max pages. The output is `{ Contents, KeyCount, IsTruncated: false }`, with all objects in one message. If there are more pages than Max pages, the message fails with `PAGE_LIMIT`. All pages does not return `CommonPrefixes`: a `Delimiter` with All pages fails with `INVALID_INPUT`, so read folders one page at a time.
 
 To continue, increase the Max pages field and deploy the flow. Or turn off the All pages field, and read one page for each message. With Bucket (and Prefix) set in the node, send `msg.payload = { ContinuationToken: msg.payload.NextContinuationToken }`.
 

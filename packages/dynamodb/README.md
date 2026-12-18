@@ -50,6 +50,10 @@ The help text of the node (in the Node-RED editor sidebar) has the input keys, t
 - [Troubleshooting](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TROUBLESHOOTING.md)
 - [Architecture](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/ARCHITECTURE.md)
 
+## Security
+
+You are responsible for a secure setup: least-privilege AWS credentials, `adminAuth` and HTTPS for the editor, `credentialSecret` for the stored credentials, and no secret data in Debug nodes of production flows. Read [Your Responsibilities](https://github.com/pauldeng/node-red-contrib-aws/blob/main/SECURITY.md#your-responsibilities) before you use it in production.
+
 ## License
 
 [MIT](https://github.com/pauldeng/node-red-contrib-aws/blob/main/LICENSE)

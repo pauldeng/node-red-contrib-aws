@@ -61,7 +61,7 @@ function extractValue(out, parseJson) {
     }
   }
   if (parseJson) throw new AwsNodeError("PARSE_ERROR", "A binary secret cannot be parsed as JSON");
-  return Buffer.from(out.SecretBinary);
+  return normalize(out.SecretBinary);
 }
 
 // A command whose input holds a secret value: same as { command }, but a failure is sanitized.

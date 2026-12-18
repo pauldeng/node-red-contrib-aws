@@ -7,7 +7,7 @@
     "z": "tab1",
     "name": "Read first",
     "info": "This flow adds one AWS configuration node, `AWS`. It has no AWS operation: the operations are in the service packages.\n\n1. Install a service package, for example `@pauldeng/node-red-contrib-aws-dynamodb`, and restart Node-RED.\n2. Open the configuration node `AWS` (menu > Configuration nodes). Set the region and the credentials. Click Test connection.\n3. Add a node of the service package, and select `AWS` in its AWS field.\n\nThe credentials `Default chain` use the environment of Node-RED: environment variables, `~/.aws` files, or the role of the host.",
-    "x": 150,
+    "x": 140,
     "y": 60,
     "wires": []
   }

@@ -136,6 +136,8 @@
       paletteLabel: "example",
       inputs: 1,
       outputs: 1,
+      inputLabels: "request",
+      outputLabels: "response",
       icon: "aws3-example.svg", // nodes/icons/aws3-example.svg
       label: function () {
         return this.name || (this.operation ? "example " + this.operation : "example");
@@ -199,16 +201,15 @@
           // on (saved, or ticked for another operation before the switch), so the user can see and clear it.
           var overrideOn = legacyOverride || $("#node-input-allowOverride").prop("checked");
           $(".aws3-example-override").toggle(uses(op, "item") || (overrideOn && uses(op, "store")));
+          $(".aws3-example-override-hint").text(
+            uses(op, "store") ? "Turn off Override. The store is fixed." : "A message can use a different item.",
+          );
           ROWS.forEach(function (row) {
             $(".aws3-example-" + row).toggle(uses(op, row) && (row !== "maxPages" || allPages.prop("checked")));
           });
         }
         select.on("change", update);
-        // Max pages shows with All pages on. Validate it again, because its rule depends on All pages.
-        allPages.on("change", function () {
-          update();
-          $("#node-input-maxPages").trigger("change");
-        });
+        allPages.on("change", update); // Node-RED validates every field on a change
         update();
         // A saved value that is not valid in the Advanced tab: open that tab, so that the user sees the error. Check the
         // saved value too: a number input shows "" for a saved "bad", and "" is valid (the default).
@@ -271,7 +272,7 @@
       </div>
       <div class="form-row">
         <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-        <select id="node-input-operation"></select>
+        <select id="node-input-operation" style="width: 70%"></select>
       </div>
       <div class="form-row aws3-example-item">
         <label for="node-input-itemId"><i class="fa fa-cube"></i> Item</label>
@@ -297,7 +298,7 @@
         <label for="node-input-allowOverride"><i class="fa fa-unlock"></i> Override</label>
         <span style="display: inline-flex; align-items: flex-start; gap: 5px; width: 70%; vertical-align: top">
           <input type="checkbox" id="node-input-allowOverride" style="width: auto; margin: 3px 0 0" />
-          <span>A message can use a different item.</span>
+          <span class="aws3-example-override-hint">A message can use a different item.</span>
         </span>
       </div>
       <div class="form-row">

@@ -2,7 +2,7 @@
 // registerService: runtime for every aws3-* service node.
 const { types } = require("node:util");
 const { once } = require("node:events");
-const { AwsNodeError, isAwsNodeError, toAwsNodeError, ignoreRejection, whenAborted } = require("./errors");
+const { AwsNodeError, isAwsNodeError, toAwsNodeError, ignoreRejection } = require("./errors");
 const { normalize } = require("./convert");
 const { parseNumber, isPlainObject, isUnset, resolveServiceSettings } = require("./validate");
 
@@ -188,8 +188,8 @@ function registerService(RED, spec) {
       node.status({ fill: "red", shape: "ring", text: error.code });
     };
 
-    // One entry per in-flight message. abort() records why (first reason wins), cancels the SDK request through
-    // the controller and rejects the race at once, so code that ignores the signal cannot hold the message.
+    // One entry per in-flight message. abort() records why (first reason wins), ends the race at once through the
+    // "abort" event of the message, so code that ignores the signal cannot hold the message, and cancels the SDK request.
     const inflight = new Set();
     // FIFO of the messages that wait for a free slot. A dequeue moves the head index (O(1)). The array is cleared when
     // it is empty. If the queue stays busy, the consumed front is cut off when it is half of the array (amortized
@@ -230,14 +230,14 @@ function registerService(RED, spec) {
       const startedAt = Date.now();
       let outcomeCode = "CLOSED"; // the message ended by a close
       const controller = new AbortController();
-      const stopWaiting = new AbortController();
-      const aborted = whenAborted(controller.signal, stopWaiting.signal);
+      const aborted = once(job.events, "abort"); // job.events is private: no listener is left on a retained signal
       const entry = {
         reason: null,
         job,
         abort(reason) {
           if (this.reason) return;
           this.reason = reason;
+          job.events.dispatchEvent(new Event("abort"));
           controller.abort(reason);
         },
       };
@@ -246,31 +246,26 @@ function registerService(RED, spec) {
       const isClosed = () => closing || entry.reason === "close";
       let deliver = () => done(); // runs after the slot is free, so a message sent back into the node sees a free slot
       try {
-        // The work settles into a value so a losing run never rejects unhandled; the race bounds everything.
-        const work = (async () => {
-          try {
-            const input = readInput(msg, svc.inParts, svc.inProp);
-            for (const [key, value] of fields) {
-              const given = Object.hasOwn(input, key) ? input[key] : undefined;
-              if (given === undefined) input[key] = value;
-              else if (given !== value && !svc.allowOverride) {
-                throw new AwsNodeError("INVALID_INPUT", `${key} in the message is not the value of the node`);
-              }
+        const work = async () => {
+          const input = readInput(msg, svc.inParts, svc.inProp);
+          for (const [key, value] of fields) {
+            const given = Object.hasOwn(input, key) ? input[key] : undefined;
+            if (given === undefined) input[key] = value;
+            else if (given !== value && !svc.allowOverride) {
+              throw new AwsNodeError("INVALID_INPUT", `${key} in the message is not the value of the node`);
             }
-            assign(msg, svc.outParts, svc.outProp, undefined, true); // no AWS call when the result cannot be written
-            const client = configNode.client(spec, svc.own && { nodeId: node.id, ...svc.own });
-            const signal = controller.signal;
-            if (op.run) return { result: await op.run({ client, input, config, node, signal }) };
-            return { result: normalize(await client.send(new op.command(input), { abortSignal: signal })) };
-          } catch (error) {
-            return { error };
           }
-        })();
-        const outcome = await Promise.race([work, aborted]);
+          assign(msg, svc.outParts, svc.outProp, undefined, true); // no AWS call when the result cannot be written
+          const client = configNode.client(spec, svc.own && { nodeId: node.id, ...svc.own });
+          const signal = controller.signal;
+          if (op.run) return op.run({ client, input, config, node, signal });
+          return normalize(await client.send(new op.command(input), { abortSignal: signal }));
+        };
+        // The race also handles a late rejection of the losing work, so it is never unhandled.
+        const result = await Promise.race([work(), aborted]);
         if (isClosed()) return;
-        if (entry.reason) throw new Error(`aborted: ${entry.reason}`); // a result that came after the deadline
-        if ("error" in outcome) throw outcome.error;
-        assign(msg, svc.outParts, svc.outProp, outcome.result); // a run result is passed as-is
+        if (entry.reason) throw new Error(`aborted: ${entry.reason}`); // the abort won, or a result after the deadline
+        assign(msg, svc.outParts, svc.outProp, result); // a run result is passed as-is
         outcomeCode = "OK";
         deliver = () => {
           try {
@@ -297,7 +292,6 @@ function registerService(RED, spec) {
         };
       } finally {
         clearTimeout(timer);
-        stopWaiting.abort();
         active--; // the slot is free before delivery; the entry stays in inflight until the message has ended
         pump();
         // pump() can start a job that begins a close: then this message ends like any other closed one

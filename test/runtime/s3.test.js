@@ -66,6 +66,7 @@ before(async () => {
     putD: ["put-any", { Key: "d.txt", Body: "d" }],
     notObject: ["put-any", [1, 2]],
     get: ["get", {}],
+    getHost: ["get-host", {}],
     getSmall: ["get-small", {}],
     getAny: ["get-any", { Key: "b.txt" }],
     getMissing: ["get-any", { Key: "nope" }],
@@ -75,6 +76,8 @@ before(async () => {
     listAll: ["list-all", { MaxKeys: 2 }],
     listLimit: ["list-limit", { MaxKeys: 1 }],
     listEmpty: ["list-empty", {}],
+    listDelimiter: ["list-all", { Delimiter: "/" }],
+    listZeroOne: ["list-zero", { MaxKeys: 1 }],
     emptyBucket: ["bad-empty", {}],
     override: ["bad-override", {}],
     badPages: ["bad-pages", {}],
@@ -85,11 +88,19 @@ before(async () => {
   await nr.deploy([
     { id: TAB, type: "tab", label: "t" },
     { id: "cfg", type: "aws3-config", region: t.region, endpoint: t.endpoint ?? "" },
+    // The same endpoint by a host name (as MinIO or a Docker service has): the bucket must go in the path.
+    {
+      id: "cfg-host",
+      type: "aws3-config",
+      region: t.region,
+      endpoint: (t.endpoint ?? "").replace("127.0.0.1", "localhost"),
+    },
     node("list", { operation: "listBuckets" }),
     node("create", { operation: "createBucket", bucket: M }),
     node("put", { operation: "putObject", bucket: B, key: "a.txt" }),
     node("put-any", { operation: "putObject", bucket: B, key: "" }),
     node("get", { operation: "getObject", bucket: B, key: "a.txt" }),
+    node("get-host", { operation: "getObject", bucket: B, key: "a.txt", aws: "cfg-host" }),
     node("get-small", { operation: "getObject", bucket: B, key: "a.txt", maxSize: "5" }),
     node("get-any", { operation: "getObject", bucket: B, key: "" }),
     node("del", { operation: "deleteObject", bucket: B, key: "" }),
@@ -97,6 +108,8 @@ before(async () => {
     node("list-all", { operation: "listObjectsV2", bucket: B, allPages: true, maxPages: "10" }),
     node("list-limit", { operation: "listObjectsV2", bucket: B, allPages: true, maxPages: "2" }),
     node("list-empty", { operation: "listObjectsV2", bucket: E, allPages: true }),
+    // Max pages counts only with All pages: a stale 0 does not block one page.
+    node("list-zero", { operation: "listObjectsV2", bucket: B, maxPages: "0" }),
     // Configuration errors latch when the node starts.
     node("bad-empty", { operation: "putObject", bucket: "" }),
     node("bad-override", { operation: "putObject", bucket: B, allowOverride: true }),
@@ -163,6 +176,7 @@ test(
     assert.equal(body(got.payload), "hello world");
     assert.equal(got.isBuffer, true);
     assert.equal(got.payload.ContentLength, 11);
+    assert.equal(body((await succeeds("getHost")).payload), "hello world");
     await failsWith("getSmall", "TOO_LARGE");
   },
 );
@@ -188,6 +202,9 @@ test("listObjectsV2: one page, all pages, an empty bucket, PAGE_LIMIT", portable
   assert.equal(all.IsTruncated, false);
   assert.deepEqual((await succeeds("listEmpty")).payload, { Contents: [], KeyCount: 0, IsTruncated: false });
   await failsWith("listLimit", "PAGE_LIMIT");
+  // All pages does not return CommonPrefixes, so a Delimiter fails instead of losing the prefixes.
+  await failsWith("listDelimiter", "INVALID_INPUT");
+  assert.equal((await succeeds("listZeroOne")).payload.Contents.length, 1);
 });
 
 test("a bad configuration latches INVALID_CONFIG at start and fails every message", portable, async () => {

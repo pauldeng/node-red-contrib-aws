@@ -14,7 +14,7 @@
     "z": "ddb-upd-tab",
     "name": "Read first",
     "info": "This flow puts one item in a DynamoDB table. Then it changes the item with an update expression: it sets `name` and adds 1 to `count`.\n\nMake the table before you click the Inject button. Make a table with the name `example` and the string partition key `id`, with no sort key.\n\n`name` and `count` are reserved words in DynamoDB, so the expression uses the names `#n` and `#c`, and `ExpressionAttributeNames` maps them. `ReturnValues: ALL_NEW` returns the item after the update.\n\nThe Attributes Debug node shows `msg.payload.Attributes` with `id` `\"42\"`, `name` `\"updated\"`, and `count` `2`.\n\nThe AWS configuration node uses the default chain. The chain reads environment variables, a profile, or a role. Set the Region field to the region of your table.\n\nTo use a local endpoint (for example DynamoDB Local or LocalStack), enter its URL in the Endpoint field. For example, enter `http://localhost:8000`. The local endpoint still needs credentials. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to a value, for example `test`.\n\nIf an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
-    "x": 150,
+    "x": 140,
     "y": 40,
     "wires": []
   },
@@ -44,7 +44,7 @@
     "operation": "put",
     "table": "example",
     "timeout": 30,
-    "x": 370,
+    "x": 320,
     "y": 100,
     "wires": [["ddb-upd-change"]]
   },
@@ -62,7 +62,7 @@
         "tot": "json"
       }
     ],
-    "x": 610,
+    "x": 520,
     "y": 100,
     "wires": [["ddb-upd-update"]]
   },
@@ -75,7 +75,7 @@
     "operation": "update",
     "table": "example",
     "timeout": 30,
-    "x": 850,
+    "x": 730,
     "y": 100,
     "wires": [["ddb-upd-debug"]]
   },
@@ -87,7 +87,7 @@
     "active": true,
     "complete": "payload",
     "targetType": "msg",
-    "x": 1070,
+    "x": 940,
     "y": 100,
     "wires": []
   }

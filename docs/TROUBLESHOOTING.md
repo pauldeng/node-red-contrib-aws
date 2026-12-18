@@ -34,7 +34,7 @@ To find the cause, connect a Catch node to a Debug node. Set the Debug node to s
 - In a service node: the operation is not known. The timeout is not a number from 1 to 900. Concurrency is not an integer from 1 to 1000. Queue limit is not an integer from 0 to 100000. Read from or Write to is not a `msg` property path. Override is not `true` or `false`. Credentials is not `config`, `profile`, or `keys`. The source `profile` has no profile or a `${NAME}` that is not set. The source `keys` has no access key ID or no secret key.
 - In `aws3-dynamodb`: All pages is not `true` or `false`. Max pages is not an integer from 1 to 1000.
 - In `aws3-secrets-manager`: Output is not `value` or `response`. Parse JSON is not `true` or `false`.
-- In `aws3-s3`: Bucket is empty (except for `listBuckets`). Override is `true`. Max size is not an integer from 1 to 104857600 (`getObject`). All pages is not `true` or `false`, or Max pages is not an integer from 1 to 100 (`listObjectsV2`).
+- In `aws3-s3`: Bucket is empty (except for `listBuckets`). Override is `true`. Max size is not an integer from 1 to 104857600 (`getObject`). All pages is not `true` or `false`, or Max pages is not an integer from 1 to 100 (`listObjectsV2` with All pages on).
 - An imported flow has saved values that the editor would not accept. Imported flows do not run the editor validators.
 
 **Action:**
@@ -54,9 +54,9 @@ Test connection does not work for a configuration node that is in a subflow. The
 | Code                                                         | Cause and action                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `INVALID_CONFIG`                                             | A dialog value is not valid, or a `${NAME}` variable is empty or not set. The message names the field. If a field has `${NAME}` and the node is new, deploy the configuration node first.                                                                                            |
-| `InvalidClientTokenId`                                       | AWS does not know the access key ID. Correct the key.                                                                                                                                                                                                                                |
+| `InvalidClientTokenId`, `UnrecognizedClientException`        | AWS does not know the access key ID. Correct the key.                                                                                                                                                                                                                                |
 | `SignatureDoesNotMatch`                                      | The secret key does not match the access key ID. Enter the secret key again.                                                                                                                                                                                                         |
-| `ExpiredToken`                                               | The session token has expired. For access keys, or keys in environment variables, enter a new token. If the log of Node-RED has "Credential refresh failed", the AWS SDK could not get new credentials for a role, a profile, or the default chain: see "Credential refresh failed". |
+| `ExpiredToken`, `ExpiredTokenException`                      | The session token has expired. For access keys, or keys in environment variables, enter a new token. If the log of Node-RED has "Credential refresh failed", the AWS SDK could not get new credentials for a role, a profile, or the default chain: see "Credential refresh failed". |
 | `AccessDenied`                                               | AWS denied the request. For a role, check the trust policy, the External ID, and the permission of the base credentials.                                                                                                                                                             |
 | `CredentialsProviderError`                                   | The mode has no credentials. Check the environment, the profile, or the role of the host.                                                                                                                                                                                            |
 | `ECONNREFUSED`, `ENOTFOUND`                                  | The endpoint is not reachable. Check the endpoint. The test uses the endpoint for STS too.                                                                                                                                                                                           |
@@ -76,6 +76,7 @@ If the message of the browser is "The request failed (HTTP 401)", you are not lo
 - The input property (default `msg.payload`) is not a plain object. An Inject node sends a number (a timestamp) by default. The input can also be a string, a Boolean, an array, a Buffer, a Date, a Map, a Set, or a class instance.
 - The input or the output path has a getter, a setter, a class instance, a typed array, or a value that is not an object. The node follows only own data properties of plain objects and arrays. The node cannot write the result to a frozen or sealed object. The error message names the path.
 - The message has a resource (for example `TableName` or `SecretId`) that is not the value in the node. The resource lock is on, because the field Override is off (the default). The error message names the key, but not the value.
+- An S3 `listObjectsV2` with All pages on has a `Delimiter`. All pages does not return `CommonPrefixes`: read the folders one page at a time.
 
 **Action:**
 
@@ -141,7 +142,7 @@ Use All pages only for results that fit in memory.
 
 **Action:**
 
-1. Increase the Max size field (up to 100 MB). Deploy the flow.
+1. Increase the Max size field (up to 100 MiB). Deploy the flow.
 2. Or do not read the object in the node. Use a presigned URL or another tool for large objects.
 
 The error message has the size limit only. It has no bucket name and no key.

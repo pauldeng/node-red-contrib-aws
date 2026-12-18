@@ -11,7 +11,7 @@ The project has one core package and one package for each AWS service:
 - `@pauldeng/node-red-contrib-aws` has the `aws3-config` node and the public API.
 - Each service package has one palette node with an operation select. The package depends on the core package and on the SDK client of its service.
 
-A user installs only the services that they use. This keeps the install and the palette small. A service package from another repository uses the same core API. The DynamoDB and Secrets Manager packages use only this API.
+A user installs only the services that they use. This keeps the install and the palette small. A service package from another repository uses the same core API. The DynamoDB, S3, and Secrets Manager packages use only this API.
 
 All service packages share one configuration node. A user enters the region and the credentials one time.
 
@@ -23,7 +23,7 @@ The project has no node that calls any AWS command by name. A dynamic import of 
 - JSON values and SDK types do not match (`Date`, `Uint8Array`, streams, `Set`).
 - Generic nodes of other projects have unclear input and no help for each operation.
 
-A user can reach other services with a Function node, because the default `settings.js` template of Node-RED 5.0.10 sets `functionExternalModules` to `true`. A future release can add a generic node.
+A user can reach other services with a Function node, because the default `settings.js` template of Node-RED 5 sets `functionExternalModules` to `true`. A future release can add a generic node.
 
 ### No `"node-red".dependencies` field
 
@@ -79,7 +79,7 @@ The core package exports five items and a test kit. The module is CommonJS.
 - `AwsNodeError(code, message, options)`: an error with a stable code. `options` goes to `Error`, for example `{ cause }`.
 - `normalize(value)`: removes the top-level `$metadata`. It converts `Uint8Array` to `Buffer` (without a copy for a `Buffer`) and `Set` to an array. It converts the elements too. It keeps `Date`.
 - `parseNumber(value, { name, min, max, integer, def })`: the number rule for editor values. The editor saves numbers as strings. A missing value, `null`, or `""` gives `def`. A number or a numeric string in the range gives a number. Any other value throws `INVALID_CONFIG`.
-- `@pauldeng/node-red-contrib-aws/test-kit` (subpath export): `startNodeRed` (a real Node-RED child process for tests. It finds `node-red` in the project of the caller. `packageDir` loads the package under test), `isolatedEnv` (the environment of the child process, without the AWS variables of the host), `loadEditorDef(htmlFile)` (runs the editor script with a fake `RED`), and `checkService({ nodeFile, htmlFile })` (checks that the editor and the runtime agree). `registerService` sets a non-enumerable `spec` property on the registered constructor, and `checkService` reads it. The kit is public, like the rest of the API.
+- `@pauldeng/node-red-contrib-aws/test-kit` (subpath export): `startNodeRed` (a real Node-RED child process for tests. It finds `node-red` in the project of the caller. `packageDir` loads the package under test), `isolatedEnv` (the environment of the child process, without the AWS variables of the host), `loadEditorDef(htmlFile)` (runs the editor script with a fake `RED`), `checkService({ nodeFile, htmlFile })` (checks that the editor and the runtime agree), `startLocalStack` and `LOCALSTACK_IMAGE` (LocalStack in Docker), and `selectMode`, `childEnv`, `skipReason`, and `SKIP_MESSAGE` (the test target: LocalStack, real AWS, or none). `registerService` sets a non-enumerable `spec` property on the registered constructor, and `checkService` reads it. The kit is public, like the rest of the API.
 
 An operation has exactly one of `command` or `run`:
 
@@ -126,7 +126,7 @@ The error messages are static. They never contain the endpoint, a profile, or a 
 
 #### Environment variables
 
-Node-RED 5.0.10 replaces a property that is only `${NAME}` before it calls the constructor of a node. The function is `mapEnvVarProperties` in `@node-red/runtime/lib/flows/util.js`. The code of this project does not substitute at deploy.
+Node-RED 5 replaces a property that is only `${NAME}` before it calls the constructor of a node. The function is `mapEnvVarProperties` in `@node-red/runtime/lib/flows/util.js`. The code of this project does not substitute at deploy.
 
 Node-RED also replaces a credential that is only `${NAME}`. It does this in `createNode` in `@node-red/runtime/lib/nodes/index.js`, when it attaches `node.credentials`. The test request does the same for the three credential fields of the dialog. See "Test connection".
 
@@ -274,7 +274,7 @@ The node wraps the client with `DynamoDBDocumentClient.from(raw, { marshallOptio
 
 - Bucket is a destination key. It is required, and the node field gives it. The message cannot choose another bucket, and Override is not available. A node with Override fails with `INVALID_CONFIG`. `listBuckets` has no field.
 - `createBucket`, `putObject`, `deleteObject`, and `listBuckets` are `command` operations. `getObject` and `listObjectsV2` are `run` operations. Key (`putObject`, `getObject`, `deleteObject`) and Prefix (`listObjectsV2`) are lock fields: the node value wins, and a message with another value fails with `INVALID_INPUT`.
-- `getObject` reads the whole body into a Buffer. It checks `ContentLength` before it reads. If the object is larger than Max size (default 10 MB, up to 100 MB), it destroys the body stream and fails with `TOO_LARGE`. The message is static.
+- `getObject` reads the whole body into a Buffer. It checks `ContentLength` before it reads. If the object is larger than Max size (default 10 MiB, up to 100 MiB), it destroys the body stream and fails with `TOO_LARGE`. The message is static.
 - With All pages on, `listObjectsV2` uses its own request loop. It starts at the `ContinuationToken` of the input. The result is `{ Contents, KeyCount, IsTruncated: false }`. Max pages is an integer from 1 to 100. The default is 10. `PAGE_LIMIT` is the error if the last page is still truncated.
 - The node keeps all `Contents` of all pages in memory.
 
