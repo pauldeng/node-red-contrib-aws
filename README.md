@@ -29,9 +29,11 @@ Replace the DynamoDB package with the package of your service. Then restart Node
 
 You can also use the Palette Manager. Install the core package and the service package. Then restart Node-RED. The Palette Manager loads only the service node when it installs a service package. It does not show a restart message. The service node cannot select a configuration node until Node-RED restarts.
 
+Before you use the nodes in production, read [Your Responsibilities](SECURITY.md#your-responsibilities) for a secure setup.
+
 ## Quick start
 
-1. Make a DynamoDB table with the name `example` and the string partition key `id`.
+1. Make a DynamoDB table with the name `example` and the string partition key `id`, with no sort key.
 2. Select the menu, then Import, then Examples. Open the example flow `01-put-and-get` of the DynamoDB package.
 3. Open the `aws3-config` node. Set the Region field to the region of your table.
 4. Deploy the flow.
@@ -84,6 +86,7 @@ If a message fails, the node calls `done(err)`. A Catch node receives the error 
 | `TIMEOUT`         | The operation was not complete before the time limit.                                                                     |
 | `PAGE_LIMIT`      | A DynamoDB query or scan, or an S3 `listObjectsV2`, has more pages than Max pages.                                        |
 | `PARSE_ERROR`     | With Output `value` and Parse JSON on, the secret is binary or not valid JSON.                                            |
+| `TOO_LARGE`       | An S3 `getObject` object is larger than Max size.                                                                         |
 | AWS error name    | AWS rejected the request, for example `ResourceNotFoundException`.                                                        |
 | System error code | A network error occurred, for example `ECONNREFUSED`.                                                                     |
 | `AWS_ERROR`       | Any other failure without a code, or an S3 object body that is longer or shorter than its size.                           |
@@ -97,7 +100,7 @@ For the causes and the actions, read [Troubleshooting](docs/TROUBLESHOOTING.md).
 - [Testing](docs/TESTING.md): the test tiers, LocalStack, real AWS, and the IAM policy for tests.
 - [Example service package](packages/example/README.md): the template for a new service package, with its [guide](packages/example/GUIDE.md), [checklist](packages/example/CHECKLIST.md), and [agent guide](packages/example/AGENTS.md).
 - [Release](docs/RELEASE.md): how to publish the packages.
-- [Security](SECURITY.md): how to report a vulnerability, and the rules for sensitive data.
+- [Security](SECURITY.md): your responsibilities for a secure setup, how to report a vulnerability, and the rules for sensitive data.
 - [Contributing](CONTRIBUTING.md): setup, commands, rules, and pull requests.
 - [Agent guide](AGENTS.md): the rules for contributors and AI agents.
 - The help text of each node (in the Node-RED editor sidebar) has the details of the operations.

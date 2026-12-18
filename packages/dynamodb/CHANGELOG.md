@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The README has a Security section. It links to Your Responsibilities in `SECURITY.md`: what the user must do for a secure setup.
+- AWS SDK 3.1194.0.
+- The dialog: Override is directly below Table, and the Operation select has the width of the other fields.
+- The example `01-put-and-get` no longer says that a put works on a table with a sort key.
+
 ## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0.

@@ -6,8 +6,8 @@
     "type": "comment",
     "z": "s3-tab",
     "name": "Read first",
-    "info": "Click the inject. The Result node shows the buckets of the account in msg.payload.Buckets.\n\nThe AWS node reads the credentials from the environment (the default chain). Set AWS_REGION or the region of the configuration node first.\n\nIf an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
-    "x": 170,
+    "info": "Click the inject. The Result node shows the buckets of the account in msg.payload.Buckets.\n\nThe AWS node reads the credentials from the environment (the default chain). Set the Region field of the configuration node (us-east-1 in this flow) first.\n\nIf an operation fails, the node that failed shows the error code in its status, and the Debug sidebar shows the error from that node. To handle errors in the flow instead, add a Catch node: Node-RED then sends the error to the Catch node and no longer shows it in the sidebar.",
+    "x": 140,
     "y": 40,
     "wires": []
   },
@@ -50,7 +50,7 @@
     "console": false,
     "complete": "payload",
     "targetType": "msg",
-    "x": 590,
+    "x": 550,
     "y": 100,
     "wires": []
   }

@@ -21,7 +21,8 @@ const ROWS = {
 const ALL_ROWS = ["bucket", "key", "prefix", "maxSize", "allPages", "maxPages"];
 const flowOf = (...nodes) => [E.TAB, { ...E.CONFIG }, ...nodes];
 const s3 = (props) => E.service("aws3-s3", "s31", { bucket: "b1", ...props });
-const shown = (op) => Object.fromEntries(ALL_ROWS.map((row) => [row, ROWS[op].includes(row)]));
+// All pages is off, so Max pages is hidden.
+const shown = (op) => Object.fromEntries(ALL_ROWS.map((row) => [row, row !== "maxPages" && ROWS[op].includes(row)]));
 const noErrors = (page) => expect(page.locator(".red-ui-tray-content .input-error")).toHaveCount(0);
 const label = (page, id) => page.evaluate((id) => RED.utils.getNodeLabel(RED.nodes.node(id)), id);
 
@@ -80,7 +81,7 @@ test("persist and reopen: every field survives, allPages is a real boolean", asy
   await E.gotoEditor(page, nr);
   await E.openNode(page, "s31");
   await expect(page.locator(`#${P}-allPages`)).not.toBeChecked();
-  await E.expectRows(page, P, { allPages: true, maxPages: true });
+  await E.expectRows(page, P, { allPages: true, maxPages: false }); // Max pages shows only with All pages on
   await E.closeDialog(page, { save: false });
 
   // A getObject keeps its key and Max size.
@@ -170,6 +171,7 @@ test("maxPages 1-100 and maxSize 1-104857600 in the open dialog, and a hidden ro
     await (valid ? E.noError : E.hasError)(page, size);
   }
   await E.selectOption(page, `#${P}-operation`, "listObjectsV2");
+  await E.setChecked(page, `#${P}-allPages`, true);
   const pages = `#${P}-maxPages`;
   for (const [value, valid] of [
     ["0", false],
@@ -191,6 +193,9 @@ test("maxPages 1-100 and maxSize 1-104857600 in the open dialog, and a hidden ro
   await E.selectOption(page, `#${P}-operation`, "listObjectsV2");
   await E.noError(page, size);
   await E.hasError(page, pages);
+  // Max pages is judged only with All pages on.
+  await E.setChecked(page, `#${P}-allPages`, false);
+  await E.noError(page, pages);
   await E.selectOption(page, `#${P}-operation`, "putObject");
   await E.noError(page, size);
   await E.noError(page, pages);
@@ -251,8 +256,9 @@ test("validators on saved state: the node shows as invalid in the workspace", as
     ["sizeZero", { operation: "getObject", maxSize: 0 }, "maxSize"],
     ["sizeBig", { operation: "getObject", maxSize: "104857601" }, "maxSize"],
     ["sizeBadHidden", { operation: "putObject", maxSize: 0 }, null],
-    ["pagesZero", { operation: "listObjectsV2", maxPages: 0 }, "maxPages"],
-    ["pagesBig", { operation: "listObjectsV2", maxPages: "101" }, "maxPages"],
+    ["pagesZero", { operation: "listObjectsV2", allPages: true, maxPages: 0 }, "maxPages"],
+    ["pagesBig", { operation: "listObjectsV2", allPages: true, maxPages: "101" }, "maxPages"],
+    ["pagesZeroOnePage", { operation: "listObjectsV2", maxPages: 0 }, null],
     ["pagesBadHidden", { operation: "getObject", maxPages: 0 }, null],
     ["allPagesText", { operation: "listObjectsV2", allPages: "true" }, "allPages"],
     ["overrideBucket", { operation: "deleteObject", allowOverride: true }, "allowOverride"],
@@ -369,7 +375,12 @@ test("screenshots: dialog in light and dark, wide and narrow", async ({ page }) 
     for (const vp of E.VIEWPORTS) {
       await E.fitViewport(page, vp);
       await E.openNode(page, "s31");
-      await E.expectRows(page, P, { ...shown("listObjectsV2"), timeout: true, allowOverride: false });
+      await E.expectRows(page, P, {
+        ...shown("listObjectsV2"),
+        maxPages: true, // All pages is on
+        timeout: true,
+        allowOverride: false,
+      });
       await noErrors(page);
       await E.screenshotTabs(page, `aws3-s3-${theme}-${vp.name}`);
       await E.closeDialog(page, { save: false });

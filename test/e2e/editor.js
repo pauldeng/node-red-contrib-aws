@@ -551,14 +551,12 @@ const statusLabel = (page, id) => page.locator(`#${id} .red-ui-flow-node-status-
 
 // One config node in default-chain mode, for flows that only need a valid reference.
 const CONFIG = { id: "cfg1", type: "aws3-config", name: "", region: "us-east-1", endpoint: "", credMode: "chain" };
-let row = 0; // a distinct canvas position for each node, so that no node hides another
+// No x and y: deploy gives each node its own row, so that no node hides another.
 const service = (type, id, props = {}) => ({
   id,
   type,
   z: TAB.id,
   aws: "cfg1",
-  x: 120,
-  y: 30 + 30 * row++,
   wires: [[]],
   ...props,
 });

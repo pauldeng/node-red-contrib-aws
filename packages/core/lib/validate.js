@@ -101,8 +101,7 @@ function resolveCredentials(mode, config, creds) {
 // a profile, or a credential. clientConfig (lib/client-config.js) turns the settings into an SDK client config.
 function resolveSettings(config, creds) {
   const invalid = invalidConfig;
-  const mode =
-    config.credMode === undefined || config.credMode === null || config.credMode === "" ? "chain" : config.credMode;
+  const mode = isUnset(config.credMode) ? "chain" : config.credMode;
   for (const [name, label] of Object.entries(ENV_FIELDS)) {
     if (name === "profile") continue; // resolveCredentials checks it, only in the mode profile
     if (typeof config[name] === "string" && ENV_REF.test(config[name].trim())) {
@@ -135,10 +134,7 @@ function resolveSettings(config, creds) {
     integer: true,
     def: 3,
   });
-  settings.retryMode =
-    config.retryMode === undefined || config.retryMode === null || config.retryMode === ""
-      ? "standard"
-      : config.retryMode;
+  settings.retryMode = isUnset(config.retryMode) ? "standard" : config.retryMode;
   if (settings.retryMode !== "standard" && settings.retryMode !== "adaptive") {
     throw invalid("retryMode must be standard or adaptive");
   }

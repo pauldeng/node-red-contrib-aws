@@ -111,6 +111,8 @@
       paletteLabel: "example",
       inputs: 1,
       outputs: 1,
+      inputLabels: "request",
+      outputLabels: "response",
       icon: "white-globe.svg",
       label: function () {
         return this.name || (this.operation ? "example " + this.operation : "example");
@@ -236,7 +238,7 @@
       </div>
       <div class="form-row">
         <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-        <select id="node-input-operation"></select>
+        <select id="node-input-operation" style="width: 70%"></select>
       </div>
       <div class="form-row aws3-example-resource">
         <label for="node-input-resourceId"><i class="fa fa-cube"></i> Resource</label>

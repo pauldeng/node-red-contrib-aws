@@ -32,20 +32,16 @@ const inject = (id, payload, to) => ({
   topic: "",
   payload: JSON.stringify(payload),
   payloadType: "json",
-  x: 170,
-  y: 60,
   wires: [[to]],
 });
-// The nodes are 240 px apart, so no node covers another node or a status label in the screenshots.
-const debug = (id, complete, y = 60) => ({
+// No x and y in these flows: deploy lays them out (each path on its own row, the Catch paths below).
+const debug = (id, complete) => ({
   id,
   type: "debug",
   z: E.TAB.id,
   active: true,
   complete,
   wires: [],
-  x: 1000,
-  y,
 });
 
 // What every screenshot needs: no toast over the canvas, and the whole flow in view.
@@ -53,7 +49,7 @@ async function frame(page) {
   await page.addStyleTag({ content: "#red-ui-notifications { visibility: hidden }" }); // toasts hide the canvas; Node-RED removes them itself
   await page.evaluate(() => $("#red-ui-workspace-chart").scrollTop(0).scrollLeft(0));
 }
-const catcher = (to, y = 150) => ({ id: "catch", type: "catch", z: E.TAB.id, scope: null, x: 450, y, wires: [[to]] });
+const catcher = (to) => ({ id: "catch", type: "catch", z: E.TAB.id, scope: null, wires: [[to]] });
 
 test("S1: set up and run a put and a get from the editor", async ({ page }) => {
   const table = await t.createTable({
@@ -66,17 +62,15 @@ test("S1: set up and run a put and a get from the editor", async ({ page }) => {
     E.TAB,
     { ...E.CONFIG, region: "eu-west-2", endpoint: "http://127.0.0.1:1" },
     inject("inj", { Item: { id: "e2e", n: 7 } }, "put"),
-    E.service("aws3-dynamodb", "put", { operation: "get", wires: [["key"]], x: 340, y: 60 }),
+    E.service("aws3-dynamodb", "put", { operation: "get", wires: [["key"]] }),
     {
       id: "key",
       type: "change",
       z: E.TAB.id,
       rules: [{ t: "set", p: "payload", pt: "msg", to: '{"Key":{"id":"e2e"},"ConsistentRead":true}', tot: "json" }],
-      x: 580,
-      y: 60,
       wires: [["get"]],
     },
-    E.service("aws3-dynamodb", "get", { operation: "get", wires: [["out"]], x: 820, y: 60 }),
+    E.service("aws3-dynamodb", "get", { operation: "get", wires: [["out"]] }),
     debug("out", "payload.Item.n"),
   ]);
   await E.gotoEditor(page, nr);
@@ -114,8 +108,6 @@ test('S3: Parse JSON from the dialog, and an imported text "false" is repaired b
       operation: "getSecretValue",
       parseJson: "false",
       wires: [["out"]],
-      x: 450,
-      y: 60,
     }),
     debug("out", "payload"),
   ]);
@@ -160,11 +152,11 @@ test("S4: an error shows as a status on the canvas and in Catch, and the status 
     E.TAB,
     cfg(),
     inject("inj", { Key: { id: "none" } }, "get"),
-    E.service("aws3-dynamodb", "get", { operation: "get", table: missing, wires: [["out"]], x: 450, y: 60 }),
+    E.service("aws3-dynamodb", "get", { operation: "get", table: missing, wires: [["out"]] }),
     catcher("err"),
     debug("out", "payload"),
-    debug("err", "error.code", 150),
-    E.service("aws3-dynamodb", "bad", { operation: "get", timeout: "0", y: 250 }), // an imported flow: INVALID_CONFIG
+    debug("err", "error.code"),
+    E.service("aws3-dynamodb", "bad", { operation: "get", timeout: "0" }), // an imported flow: INVALID_CONFIG
   ]);
   await E.gotoEditor(page, nr);
   await expect(E.statusLabel(page, "bad")).toHaveText("INVALID_CONFIG");
@@ -221,10 +213,10 @@ test("S2: Query with All pages shows the full count, and a Max pages below the p
     E.TAB,
     cfg(),
     inject("inj", query, "q"),
-    E.service("aws3-dynamodb", "q", { operation: "get", wires: [["out"]], x: 450, y: 60 }),
+    E.service("aws3-dynamodb", "q", { operation: "get", wires: [["out"]] }),
     catcher("err"),
     debug("out", "payload.Count"),
-    debug("err", "error.code", 150),
+    debug("err", "error.code"),
   ]);
   await E.gotoEditor(page, nr);
   await E.openNode(page, "q");
@@ -271,11 +263,11 @@ test("S6: keys typed in a new config node and in a service node persist (not the
   await nr.deploy([
     E.TAB,
     inject("inj1", { SecretId: secret }, "sm"),
-    E.service("aws3-secrets-manager", "sm", { aws: "", operation: "getSecretValue", wires: [["out1"]], x: 450, y: 60 }),
+    E.service("aws3-secrets-manager", "sm", { aws: "", operation: "getSecretValue", wires: [["out1"]] }),
     debug("out1", "payload"),
-    { ...inject("inj2", { Key: { id: "k" } }, "ddb"), y: 150 },
-    E.service("aws3-dynamodb", "ddb", { aws: "", operation: "get", table, wires: [["out2"]], x: 450, y: 150 }),
-    debug("out2", "payload.Item.n", 150),
+    { ...inject("inj2", { Key: { id: "k" } }, "ddb") },
+    E.service("aws3-dynamodb", "ddb", { aws: "", operation: "get", table, wires: [["out2"]] }),
+    debug("out2", "payload.Item.n"),
   ]);
   await E.gotoEditor(page, nr);
   await E.openNode(page, "sm");
@@ -336,15 +328,15 @@ test("S7: an S3 putObject then a getObject from the editor: a Buffer in Debug, a
     cfg(),
     // The put reads msg.req; the first get has no msg.payload at all, the second a null one: both are an empty input.
     { ...inject("injPut", {}, "put"), props: [{ p: "req", v: JSON.stringify({ Body: "hello e2e" }), vt: "json" }] },
-    E.service("aws3-s3", "put", { operation: "putObject", ...obj, wires: [["putOut"]], x: 450, y: 60 }),
+    E.service("aws3-s3", "put", { operation: "putObject", ...obj, wires: [["putOut"]] }),
     debug("putOut", "payload.ETag"),
-    { ...inject("injGet", {}, "get"), props: [], y: 150 },
-    E.service("aws3-s3", "get", { operation: "getObject", ...obj, wires: [["out"]], x: 450, y: 150 }),
-    debug("out", "out.res.Body", 150),
-    { ...inject("injSmall", null, "small"), y: 240 },
-    E.service("aws3-s3", "small", { operation: "getObject", ...obj, wires: [["out"]], x: 450, y: 240 }),
-    catcher("err", 330),
-    debug("err", "error.code", 330),
+    { ...inject("injGet", {}, "get"), props: [] },
+    E.service("aws3-s3", "get", { operation: "getObject", ...obj, wires: [["out"]] }),
+    debug("out", "out.res.Body"),
+    { ...inject("injSmall", null, "small") },
+    E.service("aws3-s3", "small", { operation: "getObject", ...obj, wires: [["out"]] }),
+    catcher("err"),
+    debug("err", "error.code"),
   ]);
   await E.gotoEditor(page, nr);
   await E.openNode(page, "put");
@@ -386,12 +378,12 @@ test("S8: with Override off, a message that names another table fails with INVAL
     E.TAB,
     cfg(),
     inject("injOther", { Key: { id: "x" }, TableName: other }, "get"),
-    { ...inject("injOk", { Key: { id: "x" } }, "get"), y: 150 },
-    { ...inject("injText", "text", "get"), y: 240 },
-    E.service("aws3-dynamodb", "get", { operation: "get", wires: [["out"]], x: 450, y: 150 }),
+    { ...inject("injOk", { Key: { id: "x" } }, "get") },
+    { ...inject("injText", "text", "get") },
+    E.service("aws3-dynamodb", "get", { operation: "get", wires: [["out"]] }),
     debug("out", "payload"),
-    catcher("err", 330),
-    debug("err", "error.code", 330),
+    catcher("err"),
+    debug("err", "error.code"),
   ]);
   await E.gotoEditor(page, nr);
   await E.openNode(page, "get");

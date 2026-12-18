@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The README has a Security section. It links to Your Responsibilities in `SECURITY.md`: what the user must do for a secure setup.
+- AWS SDK 3.1194.0.
+- The `aws3-config` dialog: an edit clears the Test connection result, and a reply to a test from before the edit is not shown. A missing profile or access key opens the Connection tab. Max attempts is narrow and shows its range. Role ARN shows an example, and the hint says that External ID and Session name are used only with a Role ARN.
+- Each message allocates less: one AbortController instead of two.
+- Test kit: `deploy` gives each flow node without `x` and `y` a position, so that Node-RED does not take it for a config node. The layout follows the Node-RED guide: each path on its own row, left to right, and the error paths below.
+- The example flows are aligned to the 20 px grid of the editor.
+- The template `templates/service-node.html`: the Operation select has the width of the other fields, and the ports have the labels request and response.
+
 ## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0. The SDK keeps cached credentials when a refresh fails. Its warning, for example "Credential refresh failed: ...", now goes to the Node-RED log of the `aws3-config` node. The text comes from the SDK and can contain an endpoint host, an account ID, or an ARN.

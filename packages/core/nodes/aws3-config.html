@@ -127,8 +127,19 @@
         tabs.activateTab("aws3-config-tab-" + first);
         // Test connection: sends the values of the dialog (also unsaved) to the Node-RED server. An unchanged
         // password is the placeholder __PWRD__: the server takes the stored value.
+        // An edit clears the result, and a reply to a test from before the edit is not shown: it is for other values.
+        let testRun = 0;
+        const result = $("#aws3-config-test-result");
+        $(".aws3-config-form :input")
+          .not("#aws3-config-test")
+          .on("input change", () => {
+            testRun++;
+            result.removeClass("aws3-config-ok aws3-config-fail").text("");
+            $("#aws3-config-test").prop("disabled", false);
+          });
         $("#aws3-config-test").on("click", function () {
-          const result = $("#aws3-config-test-result").removeClass("aws3-config-ok aws3-config-fail");
+          const run = ++testRun;
+          result.removeClass("aws3-config-ok aws3-config-fail");
           const body = { id: node.id, credMode: val("credMode") };
           for (const name of [
             "region",
@@ -160,7 +171,10 @@
           // The result shows next to the button of this dialog: the prefix of the runtime message adds nothing here.
           const shown = (r) => `${r.code}: ${String(r.message).replace(/^AWS config: /, "")}`;
           const done = (ok, text) => {
+            if (run !== testRun) return;
             button.prop("disabled", false);
+            // A missing profile or access key is a field of the Connection tab: show that tab.
+            if (!ok && /profile|access key/.test(text)) tabs.activateTab("aws3-config-tab-connection");
             result.addClass(ok ? "aws3-config-ok" : "aws3-config-fail").text(text);
             result[0].scrollIntoView({ block: "nearest" }); // the dialog body scrolls in a narrow window
           };
@@ -280,7 +294,7 @@
       <div id="aws3-config-tab-role" style="display: none">
         <div class="form-row">
           <label for="node-config-input-roleArn"><i class="fa fa-exchange"></i> Role ARN</label>
-          <input type="text" id="node-config-input-roleArn" placeholder="optional" />
+          <input type="text" id="node-config-input-roleArn" placeholder="arn:aws:iam::123456789012:role/name" />
         </div>
         <div class="form-row">
           <label for="node-config-input-externalId"><i class="fa fa-shield"></i> External ID</label>
@@ -289,7 +303,7 @@
         <div class="form-row">
           <label for="node-config-input-sessionName"><i class="fa fa-id-badge"></i> Session name</label>
           <input type="text" id="node-config-input-sessionName" placeholder="optional" />
-          <div class="aws3-config-hint">Used only with a Role ARN.</div>
+          <div class="aws3-config-hint">External ID and Session name are used only with a Role ARN.</div>
         </div>
       </div>
       <div id="aws3-config-tab-advanced" style="display: none">
@@ -299,7 +313,16 @@
         </div>
         <div class="form-row">
           <label for="node-config-input-maxAttempts"><i class="fa fa-repeat"></i> Max attempts</label>
-          <input type="number" id="node-config-input-maxAttempts" min="1" max="10" step="1" placeholder="3" />
+          <input
+            type="number"
+            id="node-config-input-maxAttempts"
+            min="1"
+            max="10"
+            step="1"
+            placeholder="3"
+            style="width: 80px"
+          />
+          attempts (1–10)
         </div>
         <div class="form-row">
           <label for="node-config-input-retryMode"><i class="fa fa-refresh"></i> Retry mode</label>

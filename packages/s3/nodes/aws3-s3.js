@@ -61,11 +61,21 @@ async function readBody(stream, size) {
   return out;
 }
 
+// The S3 client puts the bucket in the host name (mybucket.minio). For localhost and a host name without a dot (a
+// Docker service such as minio or localstack), that name cannot resolve: put the bucket in the path. The client does so
+// for an IP address. Other endpoints keep the default, because some services accept only the host name style.
+class PathStyleS3Client extends S3Client {
+  constructor(config) {
+    const host = config.endpoint && new URL(config.endpoint).hostname;
+    super(host && (host === "localhost" || !host.includes(".")) ? { forcePathStyle: true, ...config } : config);
+  }
+}
+
 module.exports = function (RED) {
   registerService(RED, {
     type: "aws3-s3",
     apiVersion: 1,
-    client: S3Client,
+    client: PathStyleS3Client,
     operations: {
       listBuckets: { command: ListBucketsCommand },
       createBucket: {
@@ -105,12 +115,13 @@ module.exports = function (RED) {
         fields: { bucket: "Bucket", prefix: "Prefix" },
         validate: (config) => {
           lockBucket(config);
-          allPagesOf(config);
-          maxPagesOf(config);
+          if (allPagesOf(config)) maxPagesOf(config);
         },
         run: async ({ client, input, config, signal }) => {
           if (!allPagesOf(config))
             return normalize(await client.send(new ListObjectsV2Command(input), { abortSignal: signal }));
+          // All pages does not return CommonPrefixes: the prefixes of a Delimiter would be lost without an error.
+          if (input.Delimiter) throw new AwsNodeError("INVALID_INPUT", "Delimiter needs All pages off");
           const maxPages = maxPagesOf(config);
           const contents = [];
           let token = input.ContinuationToken;

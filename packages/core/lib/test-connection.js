@@ -171,16 +171,11 @@ module.exports = function registerTestRoute(RED) {
       const warn = deployed ? (text) => deployed.warn(text) : (text) => RED.log.warn(`[aws3-config] ${text}`);
       client = new STSClient(clientConfig(settings, warn));
       const aborted = whenAborted(controller.signal, stopWaiting.signal); // armed just before the race observes it
-      // The work settles into a value, so a late failure after the timeout is not an unhandled rejection.
-      const work = (async () => {
-        try {
-          return { out: await client.send(new GetCallerIdentityCommand({}), { abortSignal: controller.signal }) };
-        } catch (error) {
-          return { error };
-        }
-      })();
-      const { out, error } = await Promise.race([work, aborted]);
-      if (error) throw error;
+      // The race also handles a late failure after the timeout, so it is never an unhandled rejection.
+      const out = await Promise.race([
+        client.send(new GetCallerIdentityCommand({}), { abortSignal: controller.signal }),
+        aborted,
+      ]);
       const isIdentity = /^\d{12}$/.test(out.Account) && /^arn:[\w-]+:(iam|sts)::\d{12}:\S+$/.test(out.Arn);
       if (!isIdentity || out.Arn.split(":")[4] !== out.Account)
         return { ok: false, code: "AWS_ERROR", message: MESSAGES.AWS_ERROR };

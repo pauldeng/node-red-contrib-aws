@@ -19,6 +19,19 @@ Report a security problem in private. Use GitHub Security Advisories of this rep
 
 Do not open a public issue for a suspected credential exposure, a way to run code, a data leak, or a bypass of a check. Do not put a real AWS key in a report.
 
+## Your Responsibilities
+
+These packages call AWS with the credentials and the settings that you give them. They do not secure your Node-RED server, your AWS account, or your data for you. The packages are provided "as is", without warranty (refer to [LICENSE](LICENSE)). You are responsible for these points:
+
+- **AWS permissions.** Give each set of credentials only the actions and the resources that its flows need (least privilege). Prefer a role or a profile to long-lived access keys. Use a separate `aws3-config` node and separate credentials for each environment (for example test and production). Rotate access keys, and remove the keys that you do not use.
+- **The Node-RED server.** In production, turn on `adminAuth` and serve the editor over HTTPS. Give the permission `flows.write` (deploy) only to users that you trust with the stored AWS credentials: they can send requests signed with them to an endpoint of their choice.
+- **The stored credentials.** Node-RED encrypts the credentials in `flows_cred.json` with `credentialSecret` in `settings.js`. If you do not set it, Node-RED generates a key and stores it in the same user directory, so anyone who can read that directory can read the credentials. Set `credentialSecret`, and read it from an environment variable (for example `credentialSecret: process.env.NODE_RED_CREDENTIAL_SECRET`), so that the key is not in the user directory or in source control. With Node-RED Projects, each project has its own credential key: set it in the project settings. Limit the access to the user directory, to its backups, and to the Node-RED log.
+- **The data in messages.** A message can hold secret values (a secret from Secrets Manager) or keys (an S3 `SSECustomerKey`). Debug nodes, the Debug sidebar, the log, and the nodes after this one can show or store them. Remove such Debug nodes from production flows. To encrypt S3 objects, prefer SSE-KMS: the key stays in AWS.
+- **The senders of messages.** A message chooses the input of the AWS call. Turn on Override only if you trust every sender, and use IAM policies to limit what a node can reach. Input from outside (HTTP, MQTT) must be checked before it reaches an AWS node.
+- **The endpoint.** A custom endpoint receives the request data, the access key ID, and the session token. Use only an endpoint that you trust.
+- **Resources and cost.** S3 Max size, Max pages, Concurrency, and Queue limit bound memory and the number of calls. Keep them low on a small device. AWS can charge for each request: a loop in a flow can make many requests.
+- **Updates.** Keep Node.js, Node-RED, and these packages up to date, so that you get the security fixes.
+
 ## Sensitive Data Rules
 
 - AWS access keys, secret keys, and session tokens stay in Node-RED credentials or in the AWS provider chain (environment, profile, role). They never go in a flow, an example, a fixture, a log, a node status, or an error message.

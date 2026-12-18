@@ -29,8 +29,10 @@ Install only packages that you trust. A package runs in the Node-RED process wit
 
 - The Bucket is set in the node and is required. A message cannot choose another bucket, and Override is not available.
 - If the node has a Key or a Prefix, a message with another value fails with `INVALID_INPUT`. If the node field is empty, the message gives the value.
-- `getObject` returns `Body` as a Buffer. The whole object is read into memory, so Max size (default 10 MB, up to 100 MB) limits it. A larger object fails with `TOO_LARGE`.
-- `listObjectsV2` reads one page by default. With All pages on, it reads each page up to Max pages (1 to 100, default 10). More pages than that fail with `PAGE_LIMIT`.
+- With an Endpoint of an IP address, `localhost`, or a host name without a dot (a Docker service such as `minio`), the bucket goes in the path of the URL. With another host name, the SDK normally puts the bucket in the host name (`mybucket.minio.example.com`), so that name must resolve.
+- Encryption: prefer SSE-KMS (default encryption with a KMS key on the bucket, or `ServerSideEncryption: "aws:kms"` and `SSEKMSKeyId` in the message). The key stays in AWS. The node accepts `SSECustomerKey` (SSE-C), but then the key is in the message, and Debug nodes and logs can show it.
+- `getObject` returns `Body` as a Buffer. The whole object is read into memory, so Max size (default 10 MiB, up to 100 MiB) limits it. A larger object fails with `TOO_LARGE`.
+- `listObjectsV2` reads one page by default. With All pages on, it reads each page up to Max pages (1 to 100, default 10). More pages than that fail with `PAGE_LIMIT`. All pages does not return `CommonPrefixes`, so a `Delimiter` with All pages fails with `INVALID_INPUT`: read folders (`CommonPrefixes`) one page at a time.
 
 ## Error codes
 
@@ -48,6 +50,10 @@ Import the example from the Node-RED menu (Import > Examples > `@pauldeng/node-r
 ## Development
 
 This package is part of the [node-red-contrib-aws](https://github.com/pauldeng/node-red-contrib-aws) monorepo. Its tests are in the `test/` folder of the repository. Refer to [Testing](https://github.com/pauldeng/node-red-contrib-aws/blob/main/docs/TESTING.md).
+
+## Security
+
+You are responsible for a secure setup: least-privilege AWS credentials, `adminAuth` and HTTPS for the editor, `credentialSecret` for the stored credentials, and no secret data in Debug nodes of production flows. Read [Your Responsibilities](https://github.com/pauldeng/node-red-contrib-aws/blob/main/SECURITY.md#your-responsibilities) before you use it in production.
 
 ## License
 

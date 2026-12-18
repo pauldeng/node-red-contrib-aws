@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The README has a Security section. It links to Your Responsibilities in `SECURITY.md`: what the user must do for a secure setup.
+- AWS SDK 3.1194.0.
+- The Output options are labeled Secret value and Full response. The saved values do not change.
+- The dialog: the Operation and Output selects have the width of the other fields, and Parse JSON has a description.
+- A binary secret in the Secret value output is no longer copied.
+
 ## 0.1.2 - 2026-12-15
 
 - AWS SDK 3.1190.0.

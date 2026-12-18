@@ -199,7 +199,9 @@ test("an imported External ID that is not valid, without a Role ARN: the field s
   await expect(page.locator("#aws3-config-tab-role")).toBeVisible(); // the tab of the error opens
   await expect(page.locator(`#${P}-roleArn`)).toHaveValue("");
   for (const name of ["externalId", "sessionName"]) await expect(page.locator(`#${P}-${name}`)).toBeEditable();
-  await expect(page.locator("#aws3-config-tab-role .aws3-config-hint")).toHaveText("Used only with a Role ARN.");
+  await expect(page.locator("#aws3-config-tab-role .aws3-config-hint")).toHaveText(
+    "External ID and Session name are used only with a Role ARN.",
+  );
   await E.hasError(page, `#${P}-externalId`);
   await E.setField(page, `#${P}-externalId`, "ext-id-01");
   await E.noError(page, `#${P}-externalId`);
@@ -492,6 +494,7 @@ test("test connection with an unchanged saved secret: the server uses the stored
     await page.screenshot({ path: `${E.SHOTS}/aws3-config-test-ok-dark-narrow.png` });
     // A changed password is sent as typed.
     await E.setField(page, `#${P}-sessionToken`, "typed-token");
+    await expect(result(page)).toHaveText(""); // the old identity is not shown for the new values
     const second = once(stub, "request");
     await page.locator("#aws3-config-test").click();
     await second;

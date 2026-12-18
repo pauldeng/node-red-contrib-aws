@@ -78,7 +78,7 @@ jobs:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-        timeout-minutes: 6
+        timeout-minutes: 8
         env:
           LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
       # The packed tarballs installed into a Node-RED outside the repository, and a third-party service package.

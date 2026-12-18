@@ -14,6 +14,62 @@ const { createRequire } = require("node:module");
 const os = require("node:os");
 const path = require("node:path");
 
+// Node-RED takes a node without x and y for a config node. deploy() gives each flow node (a node with wires) that has no
+// position one, as the Node-RED guide lays out flows: each path from a start node on its own row, left to right, one
+// column per step, and the paths of Catch, Status and Complete nodes below the others, after an empty row. Rows are
+// 60 px apart (more for a node with many outputs) on the 20 px grid. Columns are 240 px apart by their centres: only the editor knows the width of a label,
+// so the left edges of a column can differ. A node with a position keeps it; the placed nodes go below them. A node
+// that more paths reach stays on the row of the first one.
+const ERROR_STARTS = new Set(["catch", "status", "complete"]);
+function layOut(flows) {
+  const placed = new Map(); // id -> { x, y }
+  const tabs = new Map(); // z -> the flow nodes without a position
+  const bottom = new Map(); // z -> the lowest y of a node that has a position
+  for (const n of flows) {
+    if (!n?.z || !Array.isArray(n.wires)) continue;
+    if (n.x === undefined || n.y === undefined) tabs.set(n.z, [...(tabs.get(n.z) ?? []), n]);
+    else bottom.set(n.z, Math.max(bottom.get(n.z) ?? 0, n.y));
+  }
+  for (const [z, nodes] of tabs) {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const next = (n) => n.wires.flat().flatMap((id) => (byId.has(id) ? [byId.get(id)] : []));
+    const fed = new Set(nodes.flatMap(next));
+    const column = new Map();
+    const path = new Set(); // the nodes on the current path: a loop does not count
+    const depth = (n) => {
+      if (!column.has(n.id)) {
+        path.add(n.id);
+        const before = nodes.filter((m) => !path.has(m.id) && next(m).includes(n));
+        column.set(n.id, Math.max(0, ...before.map((m) => depth(m) + 1)));
+        path.delete(n.id);
+      }
+      return column.get(n.id);
+    };
+    // Start nodes that feed the same node take adjacent rows, in the order of that node in the flow: no wire crosses.
+    const target = (n) => nodes.indexOf(next(n)[0] ?? n);
+    const starts = nodes.filter((n) => !fed.has(n)).sort((a, b) => target(a) - target(b));
+    const errorStarts = starts.filter((n) => ERROR_STARTS.has(n.type));
+    const y0 = bottom.has(z) ? Math.ceil((bottom.get(z) + 120) / 20) * 20 : 40; // a gap below the placed nodes
+    // A node is 15 px tall for each output (30 px at least): the rows keep a 30 px gap below the tallest one.
+    const pitch = Math.max(60, Math.ceil((Math.max(...nodes.map((n) => n.wires.length * 15)) + 30) / 20) * 20);
+    let row = -1;
+    const visit = (n, r) => {
+      placed.set(n.id, { x: 160 + 240 * depth(n), y: y0 + pitch * r });
+      let first = true;
+      for (const m of next(n)) {
+        if (placed.has(m.id)) continue;
+        visit(m, first ? r : ++row); // a branch gets the next free row
+        first = false;
+      }
+    };
+    for (const n of starts) if (!ERROR_STARTS.has(n.type)) visit(n, ++row);
+    if (errorStarts.length) row++; // a gap row above the error paths
+    for (const n of errorStarts) visit(n, ++row);
+    for (const n of nodes) if (!placed.has(n.id)) visit(n, ++row); // a node that only a loop reaches
+  }
+  return flows.map((n) => (placed.has(n?.id) ? { ...n, ...placed.get(n.id) } : n));
+}
+
 // Tests never use host AWS credentials, never get the LocalStack token, and never wait on the EC2 metadata service. The caller adds its own AWS_* on top
 // (for example `childEnv` of the test target). An opted-in AWS_PROFILE needs the host's profile files, so those keep their normal paths.
 function isolatedEnv(extra = {}) {
@@ -144,7 +200,7 @@ async function startNodeRed({
     };
     const deploy = async (flows, type = "full") => {
       const after = lines.length;
-      await api("POST", "/flows", flows, { "Node-RED-Deployment-Type": type });
+      await api("POST", "/flows", layOut(flows), { "Node-RED-Deployment-Type": type });
       // "full" logs "Started flows"; "flows"/"nodes" deploys log "Started modified flows|nodes".
       await waitForLog(/Started (flows|modified flows|modified nodes)/, { after });
     };

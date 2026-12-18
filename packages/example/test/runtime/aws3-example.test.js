@@ -16,16 +16,12 @@ const CONFIG = { id: "cfg", type: "aws3-config", region: "us-east-1", endpoint: 
 // The node for the close test has its own config node: its first client is made when its message starts, and the
 // config node logs that at debug level. That log line is the event that tells the test the message is in flight.
 const CLOSE_CONFIG = { ...CONFIG, id: "cfg-close" };
-// Node-RED takes a node without x and y for a config node: every flow node gets a position.
-let row = 0;
-const at = () => ({ x: 100, y: 20 + 40 * row++ });
 const node = (id, props) => ({
   id,
   type: "aws3-example",
   z: TAB.id,
   aws: CONFIG.id,
   wires: [["ok"]],
-  ...at(),
   ...props,
 });
 const NODES = [
@@ -76,7 +72,6 @@ const injects = Object.entries(CASES).map(([topic, [target, payload]]) => ({
   payload: JSON.stringify(payload),
   payloadType: "json",
   wires: [[target]],
-  ...at(),
 }));
 const FLOW = [
   TAB,
@@ -84,9 +79,9 @@ const FLOW = [
   CLOSE_CONFIG,
   ...NODES,
   ...injects,
-  { id: "ok", type: "debug", z: TAB.id, active: true, complete: "true", wires: [], ...at() },
-  { id: "catch", type: "catch", z: TAB.id, scope: null, wires: [["err"]], ...at() },
-  { id: "err", type: "debug", z: TAB.id, active: true, complete: "true", wires: [], ...at() },
+  { id: "ok", type: "debug", z: TAB.id, active: true, complete: "true", wires: [] },
+  { id: "catch", type: "catch", z: TAB.id, scope: null, wires: [["err"]] },
+  { id: "err", type: "debug", z: TAB.id, active: true, complete: "true", wires: [] },
 ];
 
 before(async () => {

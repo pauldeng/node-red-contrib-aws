@@ -109,19 +109,22 @@ test("per-operation rows: each operation shows only the fields it uses", async (
   await E.gotoEditor(page, nr);
   await E.openNode(page, "ddb1");
   await E.expectOperations(page, "dynamodb", "aws3-dynamodb");
+  // The rows that every operation shows: checked once, so the loop does not switch tabs for them.
+  await E.expectRows(page, P, {
+    aws: true,
+    operation: true,
+    timeout: true,
+    name: true,
+    maxConcurrent: true,
+    queueLimit: true,
+    credSource: true,
+  });
   for (const op of OPS) {
     await E.selectOption(page, `#${P}-operation`, op);
     const paged = PAGED.includes(op);
     await E.expectRows(page, P, {
-      aws: true,
-      operation: true,
-      timeout: true,
-      name: true,
       table: WITH_TABLE.includes(op),
       allowOverride: WITH_TABLE.includes(op), // the lock is for the fields of the node
-      maxConcurrent: true,
-      queueLimit: true,
-      credSource: true,
       allPages: paged,
       maxPages: false, // allPages is off
     });
