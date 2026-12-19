@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 - 2026-12-19
 
 - The README has a Security section. It links to Your Responsibilities in `SECURITY.md`: what the user must do for a secure setup.
 - AWS SDK 3.1194.0.
